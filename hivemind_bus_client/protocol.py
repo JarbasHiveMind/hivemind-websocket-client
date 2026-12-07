@@ -1091,11 +1091,15 @@ class HiveMindSlaveProtocol:
         if verified_source is not None:
             pload.context[VERIFIED_SOURCE_PEER_KEY] = verified_source
 
-        # update session sent from hivemind-core
-        sess = Session.from_message(pload)
-        if sess.session_id == self.hm.session_id:
-            sess.site_id = self.site_id  # do not allow overwriting site_id
-        SessionManager.update(sess)
+        # update session sent from hivemind-core; a carrier without an id
+        # is the default session, which an observed message never writes
+        carrier = pload.context.get("session")
+        sid = carrier.get("session_id") if isinstance(carrier, dict) else None
+        if isinstance(sid, str) and sid:
+            sess = Session.from_message(pload)
+            if sess.session_id == self.hm.session_id:
+                sess.site_id = self.site_id  # do not allow overwriting site_id
+            SessionManager.update(sess)
 
         # from this point on, it should be a native source and execute audio
         if "destination" in pload.context:
