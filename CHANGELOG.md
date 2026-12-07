@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.1a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.1a1) (2026-12-07)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.0a3...1.3.1a1)
+
+**Closed issues:**
+
+- bitstring 5.x has no BitStream, and the pin admits it [\#318](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/318)
+
+**Merged pull requests:**
+
+- fix: a hub BUS message with no session id does not write the default session [\#330](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/330) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.0a3](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.0a3) (2026-11-27)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.0a2...1.3.0a3)
@@ -363,11 +375,6 @@
 ## [1.1.3a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.3a1) (2026-09-09)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.2a1...1.1.3a1)
-
-**Merged pull requests:**
-
-- fix: reject a malformed binary frame with one typed error [\#223](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/223) ([JarbasAl](https://github.com/JarbasAl))
-- fix: decode a zero-length metadata block as the empty object [\#222](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/222) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.1.2a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.2a1) (2026-09-09)
 
