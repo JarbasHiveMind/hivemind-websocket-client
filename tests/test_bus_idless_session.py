@@ -1,4 +1,5 @@
 """A hub BUS message whose session carrier has no usable id leaves the default session alone.
+A carrier that is not an object drops the message (OVOS-SESSION-1 section 2.5).
 
 OVOS-SESSION-1 section 3.1 makes such a carrier the default session, and an
 observed message never writes the default session. The cases run with
@@ -39,14 +40,13 @@ def mode(request, monkeypatch):
 
 @pytest.fixture
 def default_session():
-    saved = SessionManager.default_session
+    saved = SessionManager.default_session, SessionManager.sessions
     sess = Session(session_id="default", lang="en-US", site_id="kitchen",
                    pipeline=["stop_high"])
     SessionManager.default_session = sess
     SessionManager.sessions = {"default": sess}
     yield sess
-    SessionManager.default_session = saved
-    SessionManager.sessions = {"default": saved}
+    SessionManager.default_session, SessionManager.sessions = saved
 
 
 @pytest.fixture
@@ -95,6 +95,20 @@ def test_missing_carrier_keeps_the_default_session(mode, default_session, proto)
     emitted = _hub_bus(proto, None, has_session=False)
     _default_unchanged(default_session)
     assert "session" not in emitted.context
+
+
+@pytest.mark.parametrize("carrier", ["text", ["a"], 5, 0, "", False])
+def test_carrier_that_is_not_an_object_drops_the_message(mode, default_session, proto, carrier):
+    proto.handle_bus(HiveMessage(HiveMessageType.BUS,
+                                 Message("speak", {"utterance": "ola"}, {"session": carrier})))
+    proto.internal_protocol.bus.emit.assert_not_called()
+    _default_unchanged(default_session)
+
+
+def test_null_carrier_is_a_missing_carrier(mode, default_session, proto):
+    emitted = _hub_bus(proto, None)
+    _default_unchanged(default_session)
+    assert emitted.msg_type == "speak"
 
 
 def test_own_session_id_keeps_the_client_site_id(mode, default_session, proto, monkeypatch):

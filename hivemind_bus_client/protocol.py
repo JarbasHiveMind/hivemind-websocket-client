@@ -1094,7 +1094,12 @@ class HiveMindSlaveProtocol:
         # update session sent from hivemind-core; a carrier without an id
         # is the default session, which an observed message never writes
         carrier = pload.context.get("session")
-        sid = carrier.get("session_id") if isinstance(carrier, dict) else None
+        if carrier is not None and not isinstance(carrier, dict):
+            # OVOS-SESSION-1 §2.5: a malformed carrier is not passed on
+            LOG.warning(f"dropping {pload.msg_type}: its session carrier "
+                        f"is not an object")
+            return
+        sid = carrier.get("session_id") if carrier else None
         if isinstance(sid, str) and sid:
             sess = Session.from_message(pload)
             if sess.session_id == self.hm.session_id:
