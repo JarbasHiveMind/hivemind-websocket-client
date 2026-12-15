@@ -30,7 +30,7 @@ uv pip install --python .venv/bin/python --prerelease=allow -e ".[test,e2e]"
 .venv/bin/python -m pytest tests/e2e -q                  # e2e, no running hub needed
 ```
 
-Never install into a shared venv. CI runs `tests/` with the `test,e2e` extras on Python 3.10 to 3.14.
+Never install into a shared venv. CI runs `tests/` with the `test,e2e` extras on Python 3.11 to 3.14.
 
 ## Rules the code and tests enforce
 
