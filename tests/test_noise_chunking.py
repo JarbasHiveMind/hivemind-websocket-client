@@ -150,8 +150,10 @@ def _chunks(payload, **kwargs):
 
 class TestSmallFirstChunk(unittest.TestCase):
     """The chunks of a large binary message start small and double, so a
-    receiver that plays a binary frame as it arrives (TTS audio) starts
-    sooner and does not run dry before the next chunk."""
+    streaming receiver (one that uses each chunk as it arrives, e.g. TTS
+    audio) can start sooner and does not run dry before the next chunk. The
+    receivers in this package buffer until the LAST chunk, so they do not
+    start early."""
 
     def test_a_tts_sized_binary_message_starts_small_and_doubles(self):
         size = 345 * 1024  # a 4 s sentence of 22.05 kHz 16-bit WAV

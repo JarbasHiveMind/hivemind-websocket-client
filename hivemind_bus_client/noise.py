@@ -77,10 +77,13 @@ _FRAME_LAST = b"\x05"  # the final chunk of a multi-frame message
 CHUNK_SIZE = 65000
 
 # The chunks of a multi-frame BINARY message start small and double up to
-# CHUNK_SIZE, so a receiver that uses a binary frame as it arrives (a
-# satellite playing TTS audio) gets its first bytes after one small Noise
-# message instead of a whole 65000-byte one, and the next before those run
-# out. 8192 bytes fit in a fresh TCP connection's first window (about 14 KB)
+# CHUNK_SIZE, so a streaming receiver (one that uses each chunk as it
+# arrives, e.g. a satellite playing TTS audio) gets its first bytes after one
+# small Noise message instead of a whole 65000-byte one, and the next before
+# those run out. The receivers in this package (``decrypt_frame``, the
+# synchronous client) buffer the chunks and return the message only after the
+# LAST one, so they do not play early; that needs a separate streaming
+# receiver. 8192 bytes fit in a fresh TCP connection's first window (about 14 KB)
 # and hold 0.18 s of 22.05 kHz 16-bit audio. Receivers reassemble chunks of
 # any size, so this is not a wire change. A JSON message is only usable whole,
 # so its chunks all stay CHUNK_SIZE.
