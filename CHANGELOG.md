@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.2a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.2a1) (2026-12-22)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.1a1...1.3.2a1)
+
+**Closed issues:**
+
+- terminal, escalate and propagate crash with AttributeError when the identity has no host [\#327](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/327)
+
+**Merged pull requests:**
+
+- fix: report a missing host in connecting CLI commands [\#334](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/334) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.1a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.1a1) (2026-12-07)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.0a3...1.3.1a1)
@@ -10,7 +22,7 @@
 
 **Merged pull requests:**
 
-- fix: a hub BUS message with no session id does not write the default session [\#330](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/330) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+- fix: a BUS message from hivemind-core with no session id does not write the default session [\#330](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/330) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.3.0a3](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.0a3) (2026-11-27)
 
@@ -308,7 +320,6 @@
 **Merged pull requests:**
 
 - fix: deliver each inbound BUS frame to the internal bus once \(\#251\) [\#252](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/252) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-- fix: cache the derived Noise PSK beside the static key [\#226](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/226) ([goldyfruit](https://github.com/goldyfruit))
 
 ## [1.1.8a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.8a1) (2026-09-10)
 
@@ -362,7 +373,6 @@
 **Merged pull requests:**
 
 - fix: don't restart the Noise handshake after establishment [\#232](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/232) ([JarbasAl](https://github.com/JarbasAl))
-- fix: take the server's secret in the one-way legacy RSA handshake [\#225](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/225) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.1.3a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.3a2) (2026-09-09)
 
