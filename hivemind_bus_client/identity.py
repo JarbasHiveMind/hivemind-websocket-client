@@ -318,7 +318,7 @@ class NodeIdentity:
         does not record which address such a pin belongs to.
         """
         return {pin_id: key for pin_id, key in self.pinned_noise_keys.items()
-                if not re.fullmatch(r"\S+:\d+", pin_id)}
+                if not (pin_id.isprintable() and re.fullmatch(r"\S+:\d+", pin_id))}
 
     def get_pinned_noise_key(self, node_id: str) -> Optional[str]:
         """Return the pinned Noise static public key for a node id, if any."""

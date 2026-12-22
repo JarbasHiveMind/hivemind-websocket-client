@@ -157,10 +157,10 @@ It also removes a pin with the same key under the server `node_id`, where the HT
 no pinned key for 127.0.0.1:15678
 pinned servers: none
 these pins are stored under a server node_id, which does not tell the address. To forget one, name its key:
-  --pinned-key 553e1edb05949a98...  (node_id: -----BEGIN PUBLIC KEY----- MIIBIjANBgkqhkiG9w0BAQE... -----END PUBLIC KEY-----)
+  --pinned-key 553e1edb05949a98...  (node_id: '-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQE...\n-----END PUBLIC KEY-----')
 ```
 
-`--pinned-key <key>` removes the `node_id` pin that holds that key. It cannot be combined with `--host` or `--port`.
+`--pinned-key <key>` removes the `node_id` pin that holds that key. An empty key is an error, and the option cannot be combined with `--host` or `--port`.
 
 ## reset-pgp
 

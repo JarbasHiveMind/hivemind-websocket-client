@@ -115,12 +115,15 @@ class TestForgetServer(unittest.TestCase):
                              {"other.example:5678": "bb" * 32,
                               "other node": "bb" * 32,
                               "10.0.0.5:5678": "aa" * 32})
-            self.assertIn(f"--pinned-key {'bb' * 32}  (node_id: other node)", output)
+            self.assertIn(f"--pinned-key {'bb' * 32}  (node_id: 'other node')", output)
+            self.assertNotIn("the next connection will trust", output)
+            self.assertIn("The async client and the HTTP client refuse", output)
 
     def test_only_a_host_port_pin_says_nothing_about_the_http_client(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             output = self._run(_make_identity(tmpdir))
             self.assertNotIn("node_id", output)
+            self.assertIn("the next connection will trust and pin the key it sees", output)
 
     def test_a_node_id_pin_is_listed_and_never_guessed(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -133,7 +136,7 @@ class TestForgetServer(unittest.TestCase):
 
             self.assertIn("no pinned key for hive.example:5678", output)
             self.assertIn("pinned servers: other.example:5678\n", output)
-            self.assertIn(f"--pinned-key {'cc' * 32}  (node_id: a node)", output)
+            self.assertIn(f"--pinned-key {'cc' * 32}  (node_id: 'a\\nnode')", output)
             self.assertEqual(identity.pinned_noise_keys, before)
 
     def test_pinned_key_forgets_only_the_named_node_id_pin(self):
@@ -159,6 +162,32 @@ class TestForgetServer(unittest.TestCase):
             identity = _make_identity(tmpdir)
             self._run(identity, "--pinned-key", "aa" * 32, "--host", "h", exit_code=2)
             self.assertEqual(len(identity.pinned_noise_keys), 2)
+
+    def test_an_empty_pinned_key_removes_nothing(self):
+        """An unset shell variable must not turn into a plain forget-server."""
+        for value in ("", "  "):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmpdir:
+                identity = _make_identity(tmpdir)
+                identity.pin_noise_key("node a", "aa" * 32)
+                before = dict(identity.pinned_noise_keys)
+
+                output = self._run(identity, "--pinned-key", value, exit_code=2)
+
+                self.assertIn("--pinned-key needs the key", output)
+                self.assertEqual(identity.pinned_noise_keys, before)
+
+    def test_a_node_id_cannot_send_control_characters_to_the_terminal(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            identity = _make_identity(tmpdir)
+            identity.pin_noise_key("evil\x1b[2J node", "cc" * 32)
+            identity.pin_noise_key("evil\x1b[2J:5678", "dd" * 32)
+
+            # no pin exists there, so the command prints both lists
+            output = self._run(identity, "--host", "nowhere")
+
+            self.assertNotIn("\x1b", output)
+            self.assertIn("'evil\\x1b[2J node'", output)
+            self.assertIn("'evil\\x1b[2J:5678'", output)
 
 
 if __name__ == "__main__":

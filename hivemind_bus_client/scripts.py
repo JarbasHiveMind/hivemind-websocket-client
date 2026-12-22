@@ -316,7 +316,7 @@ def test_identity(timeout: float):
                        name="forget-server")
 @click.option("--host", help="host of the hivemind-core (default read from identity file)", type=str, default="")
 @click.option("--port", help="port of the hivemind-core (default read from identity file)", type=int, required=False)
-@click.option("--pinned-key", type=str, default="",
+@click.option("--pinned-key", type=str, default=None,
               help="forget the pin with this key that is stored under a server "
                    "node_id, not under host:port")
 def forget_server(host: str, port: int, pinned_key: str):
@@ -328,8 +328,12 @@ def forget_server(host: str, port: int, pinned_key: str):
     stops connecting. Forget the old key here, then connect again to trust
     the new one.
     """
-    if pinned_key and (host or port):
-        raise click.UsageError("use --pinned-key without --host and --port")
+    if pinned_key is not None:
+        pinned_key = pinned_key.strip()
+        if not pinned_key:
+            raise click.UsageError("--pinned-key needs the key of the pin to forget")
+        if host or port:
+            raise click.UsageError("use --pinned-key without --host and --port")
     identity = _node_identity()
     host = host or identity.default_master or ""
     host = host.replace("ws://", "").replace("wss://", "")
@@ -364,7 +368,12 @@ def forget_server(host: str, port: int, pinned_key: str):
         if same_server:
             print("forgot the same key under the server node_id, where the HTTP "
                   "client pins it")
-        print("the next connection will trust and pin the key it sees")
+        if identity.node_id_pins:
+            print("the next connection of the sync client will trust and pin the "
+                  "key it sees. The async client and the HTTP client refuse that "
+                  "key if a pin below belongs to this server")
+        else:
+            print("the next connection will trust and pin the key it sees")
     else:
         print(f"no pinned key for {pin_id}")
         known = ", ".join(pin for pin in identity.pinned_noise_keys
@@ -375,7 +384,9 @@ def forget_server(host: str, port: int, pinned_key: str):
         print("these pins are stored under a server node_id, which does not tell "
               "the address. To forget one, name its key:")
         for node_id, pinned in identity.node_id_pins.items():
-            print(f"  --pinned-key {pinned}  (node_id: {' '.join(node_id.split())})")
+            # the server chooses its node_id: repr() keeps control characters
+            # away from the terminal
+            print(f"  --pinned-key {pinned}  (node_id: {node_id!r})")
 
 
 @hmclient_cmds.command(help="recreate the private RSA key for inter-node communication", name="reset-pgp")

@@ -215,6 +215,7 @@ def test_the_refusal_names_the_command_that_removes_the_pin(identity):
     proto = _protocol(identity)
     _complete_noise(proto, "cd" * 32)
     assert "'hivemind-client forget-server'" in proto.hm._auth_rejected
+    assert "Another machine may be answering" in proto.hm._auth_rejected
 
 
 def test_a_wss_master_pins_under_the_bare_host(identity):

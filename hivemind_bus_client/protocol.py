@@ -626,8 +626,9 @@ class HiveMindSlaveProtocol:
             # not a bare send failure.
             self._latch_refusal(
                 f"the server Noise static key for {pin_id} does not match "
-                f"the pinned key. Run '{repair}' if the "
-                "master was reinstalled or replaced")
+                "the pinned key. Another machine may be answering at this "
+                f"address. Run '{repair}' only if the master was reinstalled "
+                "or replaced")
             self._abort_noise("pinned key mismatch")
             return
         if not endpoint_pin and transport.remote_static_key:

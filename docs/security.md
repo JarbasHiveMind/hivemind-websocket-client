@@ -21,7 +21,7 @@ INFO - protocol v3 Noise session established (pattern=KKpsk0)
 When the hub presents a key that is not the pinned key, the client refuses the session and stops:
 
 ```text
-ConnectionRefusedError: HiveMind refused this identity: the server Noise static key for 127.0.0.1:15678 does not match the pinned key. Run 'hivemind-client forget-server' if the master was reinstalled or replaced
+ConnectionRefusedError: HiveMind refused this identity: the server Noise static key for 127.0.0.1:15678 does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client forget-server' only if the master was reinstalled or replaced
 ```
 
 ## Steps
@@ -103,7 +103,7 @@ The identity file does not record the address of a `node_id` pin. When its key d
 no pinned key for 127.0.0.1:15678
 pinned servers: none
 these pins are stored under a server node_id, which does not tell the address. To forget one, name its key:
-  --pinned-key 553e1edb05949a98...  (node_id: -----BEGIN PUBLIC KEY----- MIIBIjANBgkqhkiG9w0BAQE... -----END PUBLIC KEY-----)
+  --pinned-key 553e1edb05949a98...  (node_id: '-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQE...\n-----END PUBLIC KEY-----')
 ```
 
 Name the key to remove that pin. When a server presents a key that contradicts a `node_id` pin, the client log contains the same command:
@@ -112,7 +112,9 @@ Name the key to remove that pin. When a server presents a key that contradicts a
 hivemind-client --app docs-sat forget-server --pinned-key <key>
 ```
 
-`--pinned-key` never removes a `host:port` pin.
+`--pinned-key` never removes a `host:port` pin. An empty key is an error.
+
+When `forget-server` removes a `host:port` pin and lists a `node_id` pin of the same server with another key, the async client and the HTTP client still refuse the server. Name that key too.
 
 Use it only when you know that the hub changed its key. A changed key with no reinstall can mean that another machine answers at that address.
 
