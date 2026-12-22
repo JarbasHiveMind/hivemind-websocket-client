@@ -578,6 +578,16 @@ class HiveMindSlaveProtocol:
                 password=self.hm.password, node_id=node_id,
                 prologue=prologue, key_path=self.identity.noise_key,
                 remote_pubkey=pinned, cache_scope=self.hm.key)
+            # Before message 1: when a bad pinned key makes that message fail,
+            # this state is what selects XXpsk2 on the next connection.
+            with self._noise_start_lock:
+                if self._noise_start is not start:
+                    LOG.debug("the connection closed while its Noise handshake "
+                              "was starting")
+                    return
+                self.noise_handshake = handshake
+                self._noise_pattern = pattern
+                self._noise_psk_from_cache = psk_from_cache
             noise_payload = canonical_json({
                 "binarize": self.binarize,
                 "encodings": [str(e.value) for e in SupportedEncodings]})
@@ -586,14 +596,6 @@ class HiveMindSlaveProtocol:
             LOG.exception("failed to start Noise handshake")
             self._abort_noise("failed to initialize Noise handshake")
             return
-        with self._noise_start_lock:
-            if self._noise_start is not start:
-                LOG.debug("the connection closed while its Noise handshake "
-                          "was starting")
-                return
-            self.noise_handshake = handshake
-            self._noise_pattern = pattern
-            self._noise_psk_from_cache = psk_from_cache
         self._emit(HiveMessage(HiveMessageType.HANDSHAKE, {
             "noise": {"pattern": pattern, "suite": suite,
                       "msg": msg1.hex()}}))
