@@ -704,7 +704,6 @@ class TestNoiseKKFallback:
             proto.reset_connection_state()  # the next attempt is a new connection
         assert _selected_pattern(proto) == "KKpsk0"
 
-    @pytest.mark.xfail(strict=True, reason="hivemind-websocket-client#326")
     def test_an_unusable_pin_drops_the_connection_and_retries_with_xx(self):
         """A pin that is not a valid public key makes message 1 raise
         ValueError. ``wait_for_handshake`` ignores a ValueError, so on that
@@ -722,10 +721,7 @@ class TestNoiseKKFallback:
                 patch("hivemind_bus_client.protocol.build_prologue", return_value=b""), \
                 patch("hivemind_bus_client.protocol.HandShake"):
             start.return_value.write_message.side_effect = ValueError("bad key")
-            try:
-                proto.start_noise_handshake(payload)
-            except ValueError:
-                pass
+            proto.start_noise_handshake(payload)
         proto._emit.assert_not_called()
         proto.hm.close_connection.assert_called_once()
         assert _selected_pattern(proto) == "XXpsk2"
