@@ -185,7 +185,7 @@ Constructor arguments of `HiveMessageBusClient` (`hivemind_bus_client/client.py`
 | `password` | `None` | Password, the Noise PSK input. Falls back to `identity.password`. |
 | `host` | `None` | `ws://host` or `wss://host`. Falls back to `identity.default_master`. |
 | `port` | `None` | Falls back to `identity.default_port`. |
-| `identity` | `None` | A `NodeIdentity`. Without it the client uses the shared file and logs a warning. |
+| `identity` | `None` | A `NodeIdentity`. Without it the client uses the shared file, or [the identity of its program](identity.md#a-client-without-an-identity) when no shared file exists. |
 | `useragent` | `""` | Name sent in the `authorization` query. Empty means `HiveMessageBusClientV0.0.1`. |
 | `site_id` (on `connect`) | `None` | Site of this connection. Falls back to `identity.site_id`, then `"unknown"`. |
 | `compress` | `True` | Compress binary frames. |

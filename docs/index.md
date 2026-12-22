@@ -34,7 +34,7 @@ hivemind-client --app docs-sat test-identity
 | Page | What you get there |
 | :--- | :--- |
 | [Install and connect](install-and-connect.md) | A local hub, then a sync and an async round trip, with the connect flow |
-| [Identity](identity.md) | `NodeIdentity(app_name=...)`, the shared file, `--app` and `--shared`, and the refusal |
+| [Identity](identity.md) | `NodeIdentity(app_name=...)`, the identity of a client without one, the shared file, `--app` and `--shared`, and the refusal |
 | [CLI reference](cli.md) | Every `hivemind-client` command, its options and real output |
 | [Messages](messages.md) | `HiveMessage` types, payload rules, binary payloads and the serialization encodings |
 | [Routing and peers](routing-and-peers.md) | INTERCOM to one peer, the trusted keys, QUERY, CASCADE and the PING map |

@@ -1,7 +1,7 @@
 # Identity
 <!-- agent-hint
-covers: where a node keeps its credentials and keys, NodeIdentity(app_name=...), the shared file, --app and --shared, and the refusal to create the shared file
-source: hivemind_bus_client/identity.py:NodeIdentity, hivemind_bus_client/scripts.py:_node_identity
+covers: where a node keeps its credentials and keys, NodeIdentity(app_name=...), the identity of a client built without identity=, the shared file, --app and --shared, and the refusal to create the shared file
+source: hivemind_bus_client/identity.py:NodeIdentity, hivemind_bus_client/identity.py:shared_identity_for, hivemind_bus_client/scripts.py:_node_identity
 generated: no
 verify: python -c "from hivemind_bus_client.identity import NodeIdentity as N; import inspect; p=inspect.signature(N).parameters; assert list(p)==['identity_file','app_name','shared_fallback'] and p['shared_fallback'].default is True" && grep -qF 'refusing to {verb} the shared' hivemind_bus_client/identity.py && hivemind-client --help | grep -q -- '--shared'
 see: cli.md
@@ -80,6 +80,40 @@ The Noise key file is named after `name` in the identity. With no `name`, the na
 
 The client reads the credentials from the identity only as a fallback. It never writes credentials back to the identity.
 
+## A client without an identity
+
+A client built without `identity=` needs no setup when no shared file exists. The library names the application after the running program and uses `NodeIdentity(app_name=<that name>)`:
+
+| How the program starts | Application name | Example |
+| :--- | :--- | :--- |
+| Installed command | the command name | `docs-sat` |
+| `python -m` with a module in `site-packages` | the module name | `docs_sat` |
+| Script, or `python -m` with a module from another folder | the file or module name, and a hash of the resolved path | `main-3f1c09ab52de` |
+| REPL, `python -c`, stdin, or a program that runs the code of others | none | `connect()` raises [the refusal](#the-refusal) |
+
+The constructor writes nothing. The first `connect()` makes the private keys in the folder of the application, and each later start uses the same keys. The client logs the name and the folder at INFO:
+
+```text
+INFO - HiveMessageBusClient was built without identity= and uses the identity of the running program, 'main-3f1c09ab52de', in /home/user/.config/hivemind/main-3f1c09ab52de. To choose another, pass identity=NodeIdentity(app_name="<your-app>")
+```
+
+Use the name from the log with the CLI, for example `hivemind-client --app main-3f1c09ab52de forget-server`.
+
+A test runner or a web server runs the code of other applications, so its name is not the name of your application. The library compares the top-level package of the command or module with the package of the code that builds the client. When they differ, the program has no name. This also applies when your command calls another library that builds the client. A child process that `multiprocessing` spawns from a `python -m` program has no name either. Pass `identity=NodeIdentity(app_name="<your-app>")` in these cases.
+
+### What changes the identity
+
+The server pins the key of each node. A node with a new identity has a new key, and the server refuses it until you run `hivemind-core reset-noise-pin` on the server. These changes give a program a new identity:
+
+- You rename the command or the module.
+- You move or rename a script, or a folder above it.
+- You start the program in another way, for example with `python -m docs_sat` and not with `docs-sat`.
+- You create the shared file. It takes precedence over the identity of the program.
+
+To keep the identity, pass an explicit `app_name`. To keep the present keys too, use the name from the log, or rename the folder in `~/.config/hivemind/` to the name that you choose.
+
+An application folder that already has the derived name is used as it is. So `hivemind-client --app docs-sat set-identity` stores the credentials that the `docs-sat` command reads. Two programs with one command name, for example in two virtual environments, use one folder and are one node. Give one of them an explicit `app_name`.
+
 ## The shared file
 
 The shared file is `~/.config/hivemind/_identity.json`. HIVEMIND-CRYPTO-1 §2 says that two applications of one user must not present one identifier and one static key. So the library treats the shared file as a choice that a deployer makes, never as a default:
@@ -100,7 +134,7 @@ The fallback warning names the fix:
 WARNING - 'kitchen-sat' has no identity file at /home/user/hm-demo/config/hivemind/kitchen-sat/_identity.json and reads the shared /home/user/hm-demo/config/hivemind/_identity.json. HIVEMIND-CRYPTO-1 §2 wants one identity per application: run 'hivemind-client --app kitchen-sat set-identity ...' to give it one
 ```
 
-A client built without `identity=` uses `NodeIdentity()` and logs that it uses the shared file.
+A client built without `identity=` uses the shared file when it exists, and logs a warning. When it does not exist, the client gets [the identity of its program](#a-client-without-an-identity).
 
 ### Provision the shared file
 
@@ -122,7 +156,7 @@ Error: No such option '--shared'. Did you mean '--siteid'?
 
 ## The refusal
 
-With no `app_name` and no shared file, `save()`, `create_keys()` and `connect()` raise `ValueError` before they write anything. A bare `hivemind-client set-identity` on a box with no shared file fails in the same way:
+With `NodeIdentity()` and no shared file, `save()`, `create_keys()` and `connect()` raise `ValueError` before they write anything. `connect()` also raises it for a client without `identity=` when the running program has no name. A bare `hivemind-client set-identity` on a box with no shared file fails in the same way:
 
 ```text
 ValueError: refusing to write a private key beside the shared /home/user/hm-demo/config/hivemind/_identity.json: HIVEMIND-CRYPTO-1 §2 forbids an identity location shared by every application of this user. Give this application a name, NodeIdentity(app_name="<your-app>") or 'hivemind-client --app <your-app> set-identity ...', or provision the shared file deliberately with 'hivemind-client --shared set-identity ...'

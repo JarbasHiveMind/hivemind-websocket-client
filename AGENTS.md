@@ -39,6 +39,7 @@ Never install into a shared venv. CI runs `tests/` with the `test,e2e` extras on
 - A refused access key is fatal: close code `AUTH_REJECTED_CLOSE_CODE = 1008` stops the client. Do not turn it into a reconnect loop. A 1008 on an established session reconnects.
 - A pinned server key never changes by itself. A mismatch stops the client; `hivemind-client forget-server` or `NodeIdentity.forget_noise_key()` removes it.
 - `NodeIdentity` without `app_name` never creates `~/.config/hivemind/_identity.json`; only an explicit `identity_file=` or `hivemind-client --shared` does (HIVEMIND-CRYPTO-1 §2).
+- A client built without `identity=` uses the shared file when it exists, else the identity of the running program (`_running_program()`). The derived name must not change: a new name is a new key, and every server that pinned the old one refuses the node.
 - `NodeIdentity` refuses an identity file that exists but does not parse (`IdentityFileCorrupted`). Never relax `_assert_identity_readable()`: a fallback mints a new Noise key and every peer that pinned the old one refuses the node.
 - A regression test fails before the fix and passes after it. Revert only the source to prove it.
 - Docs follow `docs/index.md`: README about 60 lines, one page per task, an agent-hint after each H1, and the prev/home/next footer. The size figure comes from `docs/img/measure_encoding_sizes.py` and `docs/img/plot_encoding_sizes.py`; never type its numbers by hand.

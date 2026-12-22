@@ -1,11 +1,12 @@
-"""A client built without ``identity=`` presents the shared identity, and says so.
+"""A client built without ``identity=`` presents a provisioned shared identity, and says so.
 
 HIVEMIND-CRYPTO-1 §2: two applications of one user MUST NOT present the same
 identifier or the same static key pair. The sync client, the async client,
 the HTTP client and the slave protocol each fell back to ``NodeIdentity()``,
-the shared ``~/.config/hivemind/_identity.json``, silently. The fallback
-stays (ruling A: the default moves after the consumers), and every site now
-logs one WARNING that names §2 and ``identity=NodeIdentity(app_name=...)``.
+the shared ``~/.config/hivemind/_identity.json``, silently. Where that file
+exists the fallback stays, and every site logs one WARNING that names §2 and
+``identity=NodeIdentity(app_name=...)``. Where it does not exist the client
+gets the identity of its program: see ``test_unnamed_client_identity.py``.
 A client that is given an identity logs nothing.
 """
 from unittest.mock import MagicMock, patch
@@ -18,6 +19,13 @@ CREDS = {"key": "sat-key", "password": "correct-horse-battery-staple-92",
          "host": "ws://hub", "port": 5678}
 
 
+@pytest.fixture
+def shared_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    (tmp_path / "hivemind").mkdir()
+    (tmp_path / "hivemind" / "_identity.json").write_text('{"name": "shared"}')
+
+
 def _own_identity():
     identity = MagicMock(spec=NodeIdentity)
     identity.password = CREDS["password"]
@@ -28,7 +36,7 @@ def _own_identity():
     return identity
 
 
-def test_the_helper_warns_with_the_clause_and_the_fix_and_returns_the_shared_identity():
+def test_the_helper_warns_with_the_clause_and_the_fix_and_returns_the_shared_identity(shared_file):
     from hivemind_bus_client.identity import shared_identity_for
     with patch("hivemind_bus_client.identity.LOG.warning") as warning, \
          patch("hivemind_bus_client.identity.NodeIdentity") as ctor:
@@ -69,7 +77,7 @@ def _protocol(identity=None):
 
 @pytest.mark.parametrize("build", [_sync, _async, _http, _protocol],
                          ids=["sync", "async", "http", "protocol"])
-def test_without_an_identity_each_client_warns_once_and_uses_the_shared_one(build):
+def test_without_an_identity_each_client_warns_once_and_uses_the_shared_one(build, shared_file):
     shared = _own_identity()
     with patch("hivemind_bus_client.identity.LOG.warning") as warning, \
          patch("hivemind_bus_client.identity.NodeIdentity", return_value=shared):

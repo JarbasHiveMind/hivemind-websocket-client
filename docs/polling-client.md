@@ -67,7 +67,7 @@ Each request carries `authorization=base64(useragent:key)` as a query parameter.
 | Argument | Default | Effect |
 | :--- | :--- | :--- |
 | `key`, `password`, `host`, `port` | `None` | Credentials. Each falls back to the identity. |
-| `identity` | `None` | A `NodeIdentity`. Without it the client uses the shared file and logs a warning. |
+| `identity` | `None` | A `NodeIdentity`. Without it the client uses the shared file, or [the identity of its program](identity.md#a-client-without-an-identity) when no shared file exists. |
 | `useragent` | `"HiveMindHTTPClientV1.0"` | Name sent with the access key |
 | `http_timeout` | `30` (`HTTP_TIMEOUT`) | Seconds for each HTTP request |
 | `max_protocol_version` | `3` | Set `2` to force the legacy handshake |

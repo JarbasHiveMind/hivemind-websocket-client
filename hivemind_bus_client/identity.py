@@ -1,7 +1,11 @@
 import json
 import os
 import re
-from os.path import basename, dirname, isabs, isdir, isfile, join
+import site
+import sys
+from hashlib import sha256
+from importlib.metadata import entry_points
+from os.path import basename, dirname, isabs, isdir, isfile, join, realpath
 from poorman_handshake.asymmetric.utils import export_RSA_key, create_RSA_key
 from json_database import JsonConfigXDG
 from ovos_utils.log import LOG
@@ -493,16 +497,76 @@ class NodeIdentity:
         self.public_key = pub
 
 
-def shared_identity_for(owner: str) -> "NodeIdentity":
-    """The shared identity for a client built without ``identity=``.
+def _top_package(module: Optional[str]) -> str:
+    return (module or "").partition(".")[0]
 
-    HIVEMIND-CRYPTO-1 §2: two applications of one user MUST NOT present the
-    same identifier or static key pair. A client that is given no identity
-    can only fall back to the shared ``~/.config/hivemind/_identity.json``,
-    so every such client on the box presents one identifier and one Noise
-    static key, whatever access key it connects with. This keeps that
-    fallback, so no caller breaks, and says so in the log with the fix.
+
+def _running_program() -> Optional[str]:
+    """A stable app_name for the running program, or None if it has none.
+
+    An installed command or module is named by its name. Any other program is
+    a file that only its path tells apart, so its name ends in a hash of it.
+
+    A command or module that runs the code of others (a test runner, an ASGI
+    server) is not the application. It is recognised by the code that builds
+    the client, which is not in the top-level package of the program.
     """
+    frame = sys._getframe()
+    while frame and _top_package(frame.f_globals.get("__name__")) == __package__:
+        frame = frame.f_back
+    main = sys.modules["__main__"]
+    program = getattr(main, "__file__", None)
+    # a REPL, "python -c" and stdin run code that is in no file
+    if not (frame and program and isfile(program)
+            and isfile(frame.f_code.co_filename)):
+        return None
+    builder = _top_package(frame.f_globals.get("__name__"))
+
+    spec = getattr(main, "__spec__", None)
+    # "python <folder>" also has a spec, named "__main__"
+    if spec and spec.name != "__main__":
+        name = spec.name.removesuffix(".__main__")
+        if (builder != _top_package(name)
+                and frame.f_code.co_filename != program):
+            return None
+        installed = any(realpath(program).startswith(join(realpath(folder), ""))
+                        for folder in [*site.getsitepackages(),
+                                       site.getusersitepackages()])
+    else:
+        name = basename(program)
+        commands = entry_points(group="console_scripts", name=name)
+        installed = bool(commands)
+        if installed and builder not in {_top_package(command.module)
+                                         for command in commands}:
+            return None
+
+    if not installed:
+        stem = re.sub(r"[^A-Za-z0-9._-]", "_", name.removesuffix(".py"))
+        path_hash = sha256(os.fsencode(realpath(program))).hexdigest()[:12]
+        name = f"{stem.strip('._-')[:48] or 'script'}-{path_hash}"
+    return name if _APP_NAME.fullmatch(name) else None
+
+
+def shared_identity_for(owner: str) -> "NodeIdentity":
+    """The identity for a client built without ``identity=``.
+
+    A shared ``~/.config/hivemind/_identity.json`` that a deployer
+    provisioned is used, with a warning. Without one, the running program
+    gets an identity of its own (HIVEMIND-CRYPTO-1 §2), which the first
+    ``connect()`` writes. A program that cannot be identified gets
+    ``NodeIdentity()``, which refuses to be written.
+    """
+    if not isfile(join(str(xdg_config_home()), "hivemind", "_identity.json")):
+        app_name = _running_program()
+        if app_name is None:
+            return NodeIdentity()
+        identity = NodeIdentity(app_name=app_name)
+        LOG.info(
+            f"{owner} was built without identity= and uses the identity of "
+            f"the running program, {app_name!r}, in "
+            f"{dirname(identity.IDENTITY_FILE.path)}. To choose another, pass "
+            f"identity=NodeIdentity(app_name=\"<your-app>\")")
+        return identity
     LOG.warning(
         f"{owner} was built without identity= and uses the shared "
         f"~/.config/hivemind/_identity.json. Every application of this user "

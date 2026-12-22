@@ -76,7 +76,7 @@ Fix: if you reinstalled or restored the hub, run `hivemind-client --app <name> f
 ValueError: refusing to write a private key beside the shared /home/user/.config/hivemind/_identity.json: HIVEMIND-CRYPTO-1 §2 forbids ...
 ```
 
-The identity has no `app_name`, and no shared file exists.
+The identity has no `app_name`, and no shared file exists. A client without `identity=` gets this error when the library cannot name the running program, for example in a REPL or a test runner.
 
 Fix: put `--app <name>` before the subcommand, or pass `NodeIdentity(app_name="<name>")`. To make the shared file on purpose, run `hivemind-client --shared set-identity ...`. [Identity](identity.md#the-refusal) has the full message.
 
