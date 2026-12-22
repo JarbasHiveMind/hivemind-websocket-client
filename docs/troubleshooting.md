@@ -48,9 +48,20 @@ Check the access key and password with 'hivemind-client set-identity', and confi
 
 With protocol v3, the password is the Noise PSK. A wrong password makes the handshake fail on the client side. `test-identity` names the password and does not report a timeout or a traceback.
 
-In Python, `connect(handshake_max_retries=3)` of `HiveMessageBusClient` raises `ConnectionRefusedError` with the same reason. The client continues to reconnect until you call `close()`, so it recovers when the password becomes correct. `AsyncHiveMessageBusClient` raises `RuntimeError("timed out waiting for handshake")` for a wrong password.
-
 Fix: compare the password with the server (`hivemind-core list-clients`), then run `hivemind-client --app <name> set-identity --password <password>`. That command also clears the PSK cache.
+
+After 5 failed handshakes in 60 seconds, hivemind-core 5.3.15a1 or later refuses the access key, and the error is `HiveMind refused this identity: too many failed handshakes`. The correct password also gets this error until the 60 seconds are over. Correct the password, wait 60 seconds, then connect again. `handshake_failures_per_key` and `handshake_failure_window` in the hivemind-core configuration set the two limits.
+
+In Python, a wrong password has these results:
+
+| Call | Result |
+| :--- | :--- |
+| `HiveMessageBusClient.connect(handshake_max_retries=3)` | Raises `ConnectionRefusedError` with the reason `the password is wrong`. The client continues to reconnect in the background. |
+| `HiveMessageBusClient.connect()` | Reconnects until the server refuses the access key, then raises `ConnectionRefusedError` with the reason `too many failed handshakes`. |
+| `AsyncHiveMessageBusClient.connect(handshake_max_retries=3)` | Raises `RuntimeError("timed out waiting for handshake")`. The client does not reconnect. |
+| `AsyncHiveMessageBusClient.connect()` | Does not return. Pass `handshake_max_retries`. |
+
+The background reconnect of `HiveMessageBusClient` stops when you call `close()` or when the server refuses the access key. It does not start again by itself. To connect with a corrected password, call `close()`, set `client.password`, then call `connect()`.
 
 ## The hub does not answer
 
