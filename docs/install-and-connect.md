@@ -196,7 +196,7 @@ Constructor arguments of `HiveMessageBusClient` (`hivemind_bus_client/client.py`
 | `websocket_connect_timeout` | `WEBSOCKET_CONNECT_TIMEOUT` | Seconds before a stalled connection attempt is dropped. `None` or `0` disables it. |
 | `websocket_ping_interval`, `websocket_ping_timeout` | `None` | WebSocket keepalive. |
 
-`connect(bus=FakeBus(), protocol=None, site_id=None, handshake_max_retries=None)` retries the handshake forever when `handshake_max_retries` is `None`. Each retry waits 5 seconds. A refused access key raises `ConnectionRefusedError` at once, and the client does not reconnect. A wrong password also raises `ConnectionRefusedError`: after a few seconds when you set `handshake_max_retries`, else when the server refuses the access key for too many failed handshakes. [A wrong password](troubleshooting.md#a-wrong-password) tells you when the client reconnects and when it stops.
+`connect(bus=FakeBus(), protocol=None, site_id=None, handshake_max_retries=None)` retries the handshake forever when `handshake_max_retries` is `None`. Each retry waits 5 seconds. A refused access key raises `ConnectionRefusedError` at once, and the client does not reconnect. With `HiveMessageBusClient`, a wrong password also raises `ConnectionRefusedError`. With `handshake_max_retries`, that takes a few seconds. Without it, the client reconnects until the server refuses the access key for too many failed handshakes. [A wrong password](troubleshooting.md#a-wrong-password) gives the result for each client and the recovery steps.
 
 `AsyncHiveMessageBusClient` takes the same arguments except `websocket_connect_timeout`. It needs the `async` extra.
 

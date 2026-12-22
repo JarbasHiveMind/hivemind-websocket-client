@@ -46,11 +46,17 @@ Error: HiveMind refused this identity: the password is wrong: the server rejecte
 Check the access key and password with 'hivemind-client set-identity', and confirm the client is registered on the server with 'hivemind-core list-clients'.
 ```
 
-With protocol v3, the password is the Noise PSK. A wrong password makes the handshake fail on the client side. `test-identity` names the password and does not report a timeout or a traceback.
+With protocol v3, the client and the server each make the same secret key, the Noise PSK, from the password. When the passwords differ, the keys differ and the handshake fails.
 
-Fix: compare the password with the server (`hivemind-core list-clients`), then run `hivemind-client --app <name> set-identity --password <password>`. That command also clears the PSK cache.
+Fix:
 
-After 5 failed handshakes in 60 seconds, hivemind-core 5.3.15a1 or later refuses the access key, and the error is `HiveMind refused this identity: too many failed handshakes`. The correct password also gets this error until the 60 seconds are over. Correct the password, wait 60 seconds, then connect again. `handshake_failures_per_key` and `handshake_failure_window` in the hivemind-core configuration set the two limits.
+1. Stop the program that uses the identity, because each of its attempts counts as a failed handshake.
+2. On the server, run `hivemind-core list-clients`. Find the row that has the access key of this client, and read its password.
+3. On the client, run `hivemind-client --app <name> set-identity --password <password>`. This command also deletes the stored PSKs, and the client makes them again.
+4. If the error is `too many failed handshakes`, wait 60 seconds. The access key is correct, so do not change it.
+5. Run `hivemind-client --app <name> test-identity`. When it prints `== Identity successfully connected to HiveMind!`, start the program.
+
+After 5 failed handshakes in 60 seconds, hivemind-core 5.3.15a1 or later refuses the access key. The error is `HiveMind refused this identity: too many failed handshakes`, also with the correct password. An attempt during the wait does not make the wait longer. `handshake_failures_per_key` and `handshake_failure_window` in the hivemind-core configuration set the two limits.
 
 In Python, a wrong password has these results:
 
@@ -58,10 +64,12 @@ In Python, a wrong password has these results:
 | :--- | :--- |
 | `HiveMessageBusClient.connect(handshake_max_retries=3)` | Raises `ConnectionRefusedError` with the reason `the password is wrong`. The client continues to reconnect in the background. |
 | `HiveMessageBusClient.connect()` | Reconnects until the server refuses the access key, then raises `ConnectionRefusedError` with the reason `too many failed handshakes`. |
-| `AsyncHiveMessageBusClient.connect(handshake_max_retries=3)` | Raises `RuntimeError("timed out waiting for handshake")`. The client does not reconnect. |
+| `AsyncHiveMessageBusClient.connect(handshake_max_retries=3)` | Raises `RuntimeError("timed out waiting for handshake")`, which is also the error of a slow server. `test-identity` finds the cause. |
 | `AsyncHiveMessageBusClient.connect()` | Does not return. Pass `handshake_max_retries`. |
 
-The background reconnect of `HiveMessageBusClient` stops when you call `close()` or when the server refuses the access key. It does not start again by itself. To connect with a corrected password, call `close()`, set `client.password`, then call `connect()`.
+When the server already refuses the access key, all four calls raise `ConnectionRefusedError` with the reason `too many failed handshakes`.
+
+The background reconnect of `HiveMessageBusClient` stops when you call `close()` or when the server refuses the access key. It does not start again by itself. `AsyncHiveMessageBusClient` has no background reconnect. For both clients, call `close()` when you catch the error, then make a new client with the correct password. A second `connect()` on the same client is not reliable ([#346](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/346)).
 
 ## The hub does not answer
 
