@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.4a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.4a1) (2026-12-22)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.3a1...1.3.4a1)
+
+**Closed issues:**
+
+- PR \#335: unauthenticated HELLO moves the legacy Noise pin before verification [\#340](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/340)
+- async client pins the hub key under node\_id, forget-server cannot remove it [\#325](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/325)
+
+**Merged pull requests:**
+
+- fix: async client pins the server key under host:port [\#335](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/335) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.3a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.3a1) (2026-12-22)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.2a3...1.3.3a1)
