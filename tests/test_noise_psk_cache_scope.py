@@ -5,6 +5,8 @@ already holds a provisioned password in clear, so its PSK beside it exposes
 nothing more. A password that the caller passes is on no disk, and its PSK
 must not be either.
 """
+import json
+import os
 from unittest.mock import MagicMock
 
 import pytest
@@ -58,6 +60,74 @@ def test_a_passed_password_removes_the_psk_an_older_client_stored(tmp_path):
     _start(proto)
 
     assert noise_module.load_cached_psk(key_path, NODE_ID, proto.hm.key) is None
+
+
+def _cache_with_other_entries(proto):
+    """A cache file with the entry for this server and one for another."""
+    key_path = proto.identity.noise_key
+    noise_module.save_cached_psk(key_path, NODE_ID, bytes(32), scope=proto.hm.key)
+    noise_module.save_cached_psk(key_path, "other-server", bytes(32), scope=proto.hm.key)
+    return noise_module._psk_cache_path(key_path)
+
+
+def _loosen(path):
+    os.chmod(path, 0o640)
+
+
+def _oversize(path):
+    with open(path) as handle:
+        cache = json.load(handle)
+    cache["padding"] = "x" * noise_module._MAX_CACHE_BYTES
+    with open(path, "w") as handle:
+        json.dump(cache, handle)
+
+
+def _truncate(path):
+    os.truncate(path, os.path.getsize(path) - 3)
+
+
+def _not_an_object(path):
+    with open(path) as handle:
+        cache = json.load(handle)
+    with open(path, "w") as handle:
+        json.dump(list(cache.items()), handle)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#322")
+@pytest.mark.parametrize("spoil", [
+    pytest.param(_loosen, marks=pytest.mark.skipif(
+        os.name != "posix", reason="POSIX file modes")),
+    _oversize, _truncate, _not_an_object])
+def test_a_passed_password_deletes_a_cache_file_the_client_refuses(tmp_path, spoil):
+    """The client cannot take one entry out of a file that it does not read."""
+    proto = _protocol(tmp_path, stored=None, passed="a-passed-password")
+    spoil(_cache_with_other_entries(proto))
+
+    _start(proto)
+
+    assert _psk_files(tmp_path) == []
+
+
+def test_a_passed_password_keeps_the_other_entries_of_a_usable_cache(tmp_path):
+    proto = _protocol(tmp_path, stored=None, passed="a-passed-password")
+    _cache_with_other_entries(proto)
+
+    _start(proto)
+
+    key_path = proto.identity.noise_key
+    assert noise_module.load_cached_psk(key_path, NODE_ID, proto.hm.key) is None
+    assert noise_module.load_cached_psk(key_path, "other-server", proto.hm.key) == bytes(32)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#322")
+def test_an_unsaved_identity_password_leaves_no_psk_on_disk(tmp_path):
+    """Only the identity file decides whether the password is on disk."""
+    proto = _protocol(tmp_path, stored=None, passed="an-unsaved-password")
+    proto.identity.password = "an-unsaved-password"
+
+    _start(proto)
+
+    assert _psk_files(tmp_path) == []
 
 
 def test_the_stored_password_keeps_its_psk_on_disk(tmp_path):
