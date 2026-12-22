@@ -130,6 +130,30 @@ class TestConnectionState:
         assert proto._server_handshake_payload is None
         assert proto.internal_protocol.node_id == ""
 
+    @pytest.mark.xfail(strict=True, raises=AssertionError,
+                       reason="hivemind-websocket-client#326")
+    @patch("hivemind_bus_client.protocol.HandShake")
+    def test_a_start_that_outlives_its_connection_is_discarded(self, _handshake_cls):
+        """The PSK derivation is slow, and the socket can be replaced while it
+        runs. Its message 1 is bound to the offer of the closed socket."""
+        proto = _make_protocol()
+        proto.internal_protocol = MagicMock(node_id="test-node-id")
+        proto._emit = MagicMock()
+        payload = {"noise": {"patterns": ["XXpsk2"],
+                             "suites": ["25519_ChaChaPoly_SHA256"]}}
+
+        def replace_the_connection(**_kwargs):
+            proto.reset_connection_state()
+            return MagicMock(write_message=MagicMock(return_value=b"m1"))
+
+        with patch("hivemind_bus_client.protocol.start_noise_handshake",
+                   side_effect=replace_the_connection), \
+                patch("hivemind_bus_client.protocol.build_prologue", return_value=b""):
+            proto.start_noise_handshake(payload)
+
+        proto._emit.assert_not_called()
+        assert proto.noise_handshake is None
+
 
 class TestHandshakeAfterNoiseEstablished:
     """Addresses #231 — a HANDSHAKE frame or a handshake retry arriving after
