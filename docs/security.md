@@ -68,14 +68,15 @@ A `wss://` host adds TLS around the WebSocket. Noise gives the session its encry
 
 ## Server key pinning
 
-The sync client pins the hub key under `host:port`, for example `127.0.0.1:15678`. The async client has no `host:port` value, so it pins under the hub's `node_id` from `HELLO`. A hivemind-core `node_id` is its RSA public key.
+The sync client and the async client pin the server key under `host:port`, for example `127.0.0.1:15678`. A `ws://` or `wss://` scheme is not part of the id.
 
 ```text
 "pinned_noise_keys": {
-    "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQE...": "...",
     "127.0.0.1:15678": "553e1edb05949a98197c2d21bab0bda3..."
 }
 ```
+
+Older async clients pinned the server key under the `node_id` from the server `HELLO`. A hivemind-core `node_id` is its RSA public key. When `HELLO` arrives, the client moves such a pin to `host:port`, so the client continues to check that key, and `forget-server` can remove it. When the identity also has a pin for `host:port`, the client keeps the `host:port` pin and removes the `node_id` pin.
 
 A pin does not change by itself. When `KKpsk0` fails, for example because the hub no longer has this node's key, the client retries once with `XXpsk2`. That retry must show the pinned hub key too. A different key stops the client, and the client does not reconnect.
 
@@ -93,8 +94,6 @@ the next connection will trust and pin the key it sees
 ```
 
 Use it only when you know that the hub changed its key. A changed key with no reinstall can mean that another machine answers at that address.
-
-`forget-server` does not remove a pin that the async client made under the hub's `node_id`. To remove that pin, call `NodeIdentity(app_name="<name>").forget_noise_key(node_id)` in Python. Issue [#325](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/325) tracks one pin id for both clients.
 
 An application that reads the shared file as a fallback keeps its pins in the shared file. `forget-server` says so:
 

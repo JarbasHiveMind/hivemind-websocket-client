@@ -75,8 +75,6 @@ def _forget_server(identity) -> str:
     return result.output
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#325")
 def test_forget_server_removes_the_pin_of_the_async_client(identity):
     proto = _async_protocol(identity)
     _complete_noise(proto, SERVER_STATIC_KEY)
@@ -86,8 +84,6 @@ def test_forget_server_removes_the_pin_of_the_async_client(identity):
     assert identity.pinned_noise_keys == {}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#325")
 def test_a_pin_under_the_node_id_still_guards_the_server(identity):
     identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
 
@@ -100,8 +96,6 @@ def test_a_pin_under_the_node_id_still_guards_the_server(identity):
     assert identity.pinned_noise_keys == {PIN_ID: SERVER_STATIC_KEY}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#325")
 def test_the_host_port_pin_wins_over_a_node_id_pin(identity):
     identity.pin_noise_key(PIN_ID, SERVER_STATIC_KEY)
     identity.pin_noise_key(SERVER_NODE_ID, "cd" * 32)
@@ -113,8 +107,6 @@ def test_the_host_port_pin_wins_over_a_node_id_pin(identity):
     assert identity.pinned_noise_keys == {}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#325")
 def test_a_wss_master_pins_under_the_bare_host(identity):
     identity.default_master = "wss://hive.example"
     proto = _async_protocol(identity)

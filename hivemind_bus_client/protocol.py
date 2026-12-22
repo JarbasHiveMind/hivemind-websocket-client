@@ -447,6 +447,8 @@ class HiveMindSlaveProtocol:
             # retained for the Noise prologue (HIVEMIND-CRYPTO-1 §3.4.3)
             self._server_hello_payload = dict(message.payload)
             LOG.info(f"Connected to HiveMind: {node_id}")
+            if node_id and self.identity:
+                self._move_node_id_pin(node_id)
 
     # ------------------------------------------------------- protocol v3 (Noise)
     @property
@@ -461,6 +463,25 @@ class HiveMindSlaveProtocol:
         if cfg is not None:
             return f"{cfg.host}:{cfg.port}"
         return self.internal_protocol.node_id or "unknown"
+
+    def _move_node_id_pin(self, node_id: str) -> None:
+        """Move a server key pinned under the server's node id to host:port.
+
+        Older async clients had no ``config``, so they pinned the server key
+        under the node id from the server HELLO. ``hivemind-client
+        forget-server`` removes only the host:port pin. Moving the old pin
+        keeps the key check for that server and lets forget-server remove
+        it. When a host:port pin exists too, it wins and the old pin goes.
+        """
+        pin_id = self._noise_pin_id
+        if pin_id == node_id:
+            return
+        old_pin = self.identity.get_pinned_noise_key(node_id)
+        if not old_pin:
+            return
+        if not self.identity.get_pinned_noise_key(pin_id):
+            self.identity.pin_noise_key(pin_id, old_pin)
+        self.identity.forget_noise_key(node_id)
 
     def _emit(self, message: HiveMessage):
         """Send a protocol frame through the bound client.
