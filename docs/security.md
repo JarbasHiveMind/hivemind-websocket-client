@@ -76,9 +76,9 @@ The sync client and the async client pin the server key under `host:port`, for e
 }
 ```
 
-Older async clients pinned the server key under the `node_id` from the server `HELLO`. A hivemind-core `node_id` is its RSA public key. When `HELLO` arrives, the client moves such a pin to `host:port`, so the client continues to check that key, and `forget-server` can remove it. When the identity also has a pin for `host:port`, the client keeps the `host:port` pin and removes the `node_id` pin.
+Older async clients pinned the server key under the `node_id` from the server `HELLO`. A hivemind-core `node_id` is its RSA public key. The client reads this legacy pin when no `host:port` pin exists. `HELLO` alone does not change the pin store. After the Noise handshake verifies the presented key against the legacy pin, the client copies the pin to `host:port` if that pin is absent and removes the legacy pin. This lets `forget-server` remove it. A `host:port` pin takes precedence during verification. The client never removes a legacy pin for a different key.
 
-A pin does not change by itself. When `KKpsk0` fails, for example because the hub no longer has this node's key, the client retries once with `XXpsk2`. That retry must show the pinned hub key too. A different key stops the client, and the client does not reconnect.
+The pinned key does not change by itself. When `KKpsk0` fails, for example because hivemind-core no longer has this node's key, the client retries once with `XXpsk2`. That retry must show the pinned hivemind-core key too. A different key stops the client, and the client does not reconnect.
 
 ### Forget a server key
 

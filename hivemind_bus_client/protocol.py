@@ -447,8 +447,6 @@ class HiveMindSlaveProtocol:
             # retained for the Noise prologue (HIVEMIND-CRYPTO-1 §3.4.3)
             self._server_hello_payload = dict(message.payload)
             LOG.info(f"Connected to HiveMind: {node_id}")
-            if node_id and self.identity:
-                self._move_node_id_pin(node_id)
 
     # ------------------------------------------------------- protocol v3 (Noise)
     @property
@@ -464,24 +462,24 @@ class HiveMindSlaveProtocol:
             return f"{cfg.host}:{cfg.port}"
         return self.internal_protocol.node_id or "unknown"
 
-    def _move_node_id_pin(self, node_id: str) -> None:
-        """Move a server key pinned under the server's node id to host:port.
-
-        Older async clients had no ``config``, so they pinned the server key
-        under the node id from the server HELLO. ``hivemind-client
-        forget-server`` removes only the host:port pin. Moving the old pin
-        keeps the key check for that server and lets forget-server remove
-        it. When a host:port pin exists too, it wins and the old pin goes.
-        """
+    def _legacy_pin_id(self) -> str | None:
+        """Node id under which an older async client pinned the server key."""
+        internal = self.internal_protocol
+        node_id = internal.node_id if internal is not None else ""
         pin_id = self._noise_pin_id
-        if pin_id == node_id:
-            return
-        old_pin = self.identity.get_pinned_noise_key(node_id)
-        if not old_pin:
-            return
-        if not self.identity.get_pinned_noise_key(pin_id):
-            self.identity.pin_noise_key(pin_id, old_pin)
-        self.identity.forget_noise_key(node_id)
+        if not node_id or node_id == pin_id:
+            return None
+        return node_id
+
+    def _pinned_server_key(self) -> str | None:
+        """Return the host:port pin, or the legacy node_id pin as fallback."""
+        pinned = self.identity.get_pinned_noise_key(self._noise_pin_id)
+        if pinned:
+            return pinned
+        legacy_id = self._legacy_pin_id()
+        if legacy_id:
+            return self.identity.get_pinned_noise_key(legacy_id)
+        return None
 
     def _emit(self, message: HiveMessage):
         """Send a protocol frame through the bound client.
@@ -524,7 +522,7 @@ class HiveMindSlaveProtocol:
         noise_params = payload.get("noise")
         if not isinstance(noise_params, dict):
             return False
-        pinned = self.identity.get_pinned_noise_key(self._noise_pin_id)
+        pinned = self._pinned_server_key()
         return select_noise_options(noise_params.get("patterns") or [],
                                     noise_params.get("suites") or [],
                                     pinned) is not None
@@ -615,9 +613,10 @@ class HiveMindSlaveProtocol:
             self._abort_noise("Noise handshake failure")
             return
 
-        # TOFU-then-pin the server's static key (§3.4.5)
+        # TOFU-then-pin the server's static key (§3.4.5). A legacy node_id
+        # pin is a read fallback until Noise verifies the presented key.
         pin_id = self._noise_pin_id
-        pinned = self.identity.get_pinned_noise_key(pin_id)
+        pinned = self._pinned_server_key()
         if pinned and transport.remote_static_key != pinned:
             LOG.error(
                 f"server Noise static key CHANGED for {pin_id} — refusing "
@@ -637,6 +636,16 @@ class HiveMindSlaveProtocol:
             return
         if not pinned and transport.remote_static_key:
             self.identity.pin_noise_key(pin_id, transport.remote_static_key)
+        elif transport.remote_static_key:
+            # Migrate only when the verified key matches the legacy pin. A
+            # host:port pin wins without deleting a different legacy pin that
+            # may guard another endpoint. HELLO alone never changes the store.
+            legacy_id = self._legacy_pin_id()
+            if (legacy_id and self.identity.get_pinned_noise_key(legacy_id)
+                    == transport.remote_static_key):
+                if not self.identity.get_pinned_noise_key(pin_id):
+                    self.identity.pin_noise_key(pin_id, transport.remote_static_key)
+                self.identity.forget_noise_key(legacy_id)
 
         try:
             server_selection = json.loads(noise_payload.decode("utf-8")) if noise_payload else {}
@@ -697,15 +706,14 @@ class HiveMindSlaveProtocol:
     def _is_failed_kk_attempt(self) -> bool:
         return (not self._noise_established
                 and self._noise_pattern == NOISE_PATTERN_KK
-                and bool(self.identity.get_pinned_noise_key(
-                    self._noise_pin_id)))
+                and bool(self._pinned_server_key()))
 
     def _kk_candidate_pin(self) -> str | None:
         """The pinned server key, unless ``KKpsk0`` just failed against it."""
         pin_id = self._noise_pin_id
         if self._xx_retry_pin_id == pin_id:
             return None
-        return self.identity.get_pinned_noise_key(pin_id)
+        return self._pinned_server_key()
 
     def _note_kk_failure(self) -> None:
         """Retry once with ``XXpsk2`` after a failed ``KKpsk0``; keep the pin.

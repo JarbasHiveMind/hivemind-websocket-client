@@ -84,8 +84,6 @@ def test_forget_server_removes_the_pin_of_the_async_client(identity):
     assert identity.pinned_noise_keys == {}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#340")
 def test_a_pin_under_the_node_id_still_guards_the_server(identity):
     identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
 
@@ -98,8 +96,6 @@ def test_a_pin_under_the_node_id_still_guards_the_server(identity):
     assert identity.pinned_noise_keys == {SERVER_NODE_ID: SERVER_STATIC_KEY}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#340")
 def test_a_matching_noise_key_moves_the_node_id_pin_after_the_handshake(identity):
     identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
 
@@ -110,8 +106,6 @@ def test_a_matching_noise_key_moves_the_node_id_pin_after_the_handshake(identity
     assert identity.pinned_noise_keys == {PIN_ID: SERVER_STATIC_KEY}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#340")
 def test_an_unauthenticated_hello_cannot_move_the_node_id_pin(identity):
     identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
 
@@ -129,9 +123,7 @@ def test_an_unauthenticated_hello_cannot_move_the_node_id_pin(identity):
     assert identity.pinned_noise_keys == {SERVER_NODE_ID: SERVER_STATIC_KEY}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#340")
-def test_the_host_port_pin_wins_over_a_node_id_pin(identity):
+def test_the_host_port_pin_wins_without_deleting_a_node_id_pin(identity):
     identity.pin_noise_key(PIN_ID, SERVER_STATIC_KEY)
     identity.pin_noise_key(SERVER_NODE_ID, "cd" * 32)
 
@@ -142,13 +134,43 @@ def test_the_host_port_pin_wins_over_a_node_id_pin(identity):
         SERVER_NODE_ID: "cd" * 32,
     }
     _complete_noise(proto, SERVER_STATIC_KEY)
+    assert proto.hm.noise_transport is not None
+    assert identity.pinned_noise_keys == {
+        PIN_ID: SERVER_STATIC_KEY,
+        SERVER_NODE_ID: "cd" * 32,
+    }
+    _forget_server(identity)
+    assert identity.pinned_noise_keys == {SERVER_NODE_ID: "cd" * 32}
+
+
+def test_a_verified_matching_legacy_pin_is_removed_when_a_host_pin_exists(identity):
+    identity.pin_noise_key(PIN_ID, SERVER_STATIC_KEY)
+    identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
+
+    proto = _async_protocol(identity)
+    _complete_noise(proto, SERVER_STATIC_KEY)
+
     assert identity.pinned_noise_keys == {PIN_ID: SERVER_STATIC_KEY}
     _forget_server(identity)
     assert identity.pinned_noise_keys == {}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#340")
+def test_a_verified_endpoint_does_not_delete_another_endpoints_legacy_pin(identity):
+    other_pin_id = "other.example:5678"
+    identity.pin_noise_key(other_pin_id, SERVER_STATIC_KEY)
+    identity.pin_noise_key(SERVER_NODE_ID, "cd" * 32)
+    identity.default_master = "ws://other.example"
+
+    proto = _async_protocol(identity)
+    _complete_noise(proto, SERVER_STATIC_KEY)
+
+    assert proto.hm.noise_transport is not None
+    assert identity.pinned_noise_keys == {
+        other_pin_id: SERVER_STATIC_KEY,
+        SERVER_NODE_ID: "cd" * 32,
+    }
+
+
 def test_the_kk_candidate_reads_a_legacy_node_id_pin(identity):
     identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
     proto = _async_protocol(identity)
