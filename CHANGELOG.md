@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.2a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.2a2) (2026-12-22)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.2a1...1.3.2a2)
+
+**Merged pull requests:**
+
+- perf: start a large binary message with small Noise chunks [\#333](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/333) ([goldyfruit](https://github.com/goldyfruit))
+
 ## [1.3.2a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.2a1) (2026-12-22)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.1a1...1.3.2a1)
@@ -356,7 +364,6 @@
 **Merged pull requests:**
 
 - test: e2e matrix asserts the v3-only handshake and captures the replayed frame at the wire [\#229](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/229) ([JarbasAl](https://github.com/JarbasAl))
-- fix\(http\): dispatch each protocol handler once [\#227](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/227) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.1.5a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.5a1) (2026-09-10)
 
@@ -377,10 +384,6 @@
 ## [1.1.3a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.3a2) (2026-09-09)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.3a1...1.1.3a2)
-
-**Merged pull requests:**
-
-- chore: replace stale TODO markers with the clauses that settled them [\#228](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/228) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.1.3a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.3a1) (2026-09-09)
 
