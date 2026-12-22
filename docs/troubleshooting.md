@@ -48,6 +48,8 @@ Check the access key and password with 'hivemind-client set-identity', and confi
 
 With protocol v3, the password is the Noise PSK. A wrong password makes the handshake fail on the client side. `test-identity` names the password and does not report a timeout or a traceback.
 
+In Python, `connect(handshake_max_retries=3)` of `HiveMessageBusClient` raises `ConnectionRefusedError` with the same reason. The client continues to reconnect until you call `close()`, so it recovers when the password becomes correct. `AsyncHiveMessageBusClient` raises `RuntimeError("timed out waiting for handshake")` for a wrong password.
+
 Fix: compare the password with the server (`hivemind-core list-clients`), then run `hivemind-client --app <name> set-identity --password <password>`. That command also clears the PSK cache.
 
 ## The hub does not answer

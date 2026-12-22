@@ -314,6 +314,11 @@ class HiveMindSlaveProtocol:
     _noise_auth_failure: Optional[str] = field(default=None, repr=False)
     # True when this attempt used a cached PSK. Its failure may be a stale cache.
     _noise_psk_from_cache: bool = field(default=False, repr=False)
+    # Set while a thread starts the Noise handshake of this connection. The PSK
+    # derivation can outlast both the retry timer and the connection itself.
+    _noise_start: Optional[object] = field(default=None, repr=False)
+    _noise_start_lock: threading.Lock = field(default_factory=threading.Lock,
+                                              repr=False, compare=False)
 
     def bind_flood_cache(self, cache: FloodIdCache) -> None:
         """Share this node's PING flood dedup store with a co-located listener.
@@ -393,9 +398,11 @@ class HiveMindSlaveProtocol:
         # before the slow RSA key load below. Then a second caller sees
         # either a session or no pattern, never a KKpsk0 that did not
         # complete, and a good session does not log a false KKpsk0 failure.
-        self._noise_pattern = None
-        self._noise_established = False
-        self.noise_handshake = None
+        with self._noise_start_lock:
+            self._noise_start = None
+            self._noise_pattern = None
+            self._noise_established = False
+            self.noise_handshake = None
         self.handshake = HandShake(self.identity.private_key)
         self.pswd_handshake = None
         self.mpubkey = ""
@@ -522,8 +529,29 @@ class HiveMindSlaveProtocol:
         binds the negotiation into the prologue, and carries the Noise message
         bytes inside the regular HANDSHAKE envelope. The Noise payload carries
         this node's preference-ordered encodings and binarize capability.
+
+        One connection has one Noise handshake. The receive thread starts it
+        when the offer arrives, and the retry of ``wait_for_handshake`` can
+        come while the PSK derivation still runs. A second handshake would
+        replace the first and fail to read the reply to it, so a call during
+        a start does nothing.
         """
-        self._noise_psk_from_cache = False
+        start = object()
+        with self._noise_start_lock:
+            if (self._noise_start is not None or self._noise_established
+                    or self.noise_handshake is not None):
+                LOG.debug("a Noise handshake is already in progress")
+                return
+            self._noise_start = start
+        try:
+            self._run_noise_start(start, server_payload)
+        finally:
+            with self._noise_start_lock:
+                if self._noise_start is start:
+                    self._noise_start = None
+
+    def _run_noise_start(self, start: object, server_payload: dict):
+        """Derive the PSK and send message 1, if the connection still exists."""
         node_id = self.internal_protocol.node_id
         noise_params = server_payload.get("noise") or {}
         pinned = self._kk_candidate_pin()
@@ -541,25 +569,31 @@ class HiveMindSlaveProtocol:
         LOG.info(f"starting protocol v3 handshake: {name}")
         key_path = self.identity.noise_key
         scope = self.hm.key
-        if (isinstance(key_path, str)
-                and (scope is None or isinstance(scope, str))):
-            cached_psk = load_cached_psk(key_path, node_id, scope)
-            self._noise_psk_from_cache = cached_psk is not None
+        psk_from_cache = (isinstance(key_path, str)
+                          and (scope is None or isinstance(scope, str))
+                          and load_cached_psk(key_path, node_id, scope) is not None)
         try:
-            self.noise_handshake = start_noise_handshake(
+            handshake = start_noise_handshake(
                 initiator=True, pattern=pattern, suite=suite,
                 password=self.hm.password, node_id=node_id,
                 prologue=prologue, key_path=self.identity.noise_key,
                 remote_pubkey=pinned, cache_scope=self.hm.key)
-            self._noise_pattern = pattern
             noise_payload = canonical_json({
                 "binarize": self.binarize,
                 "encodings": [str(e.value) for e in SupportedEncodings]})
-            msg1 = self.noise_handshake.write_message(noise_payload)
+            msg1 = handshake.write_message(noise_payload)
         except NoiseHandshakeFailed:
             LOG.exception("failed to start Noise handshake")
             self._abort_noise("failed to initialize Noise handshake")
             return
+        with self._noise_start_lock:
+            if self._noise_start is not start:
+                LOG.debug("the connection closed while its Noise handshake "
+                          "was starting")
+                return
+            self.noise_handshake = handshake
+            self._noise_pattern = pattern
+            self._noise_psk_from_cache = psk_from_cache
         self._emit(HiveMessage(HiveMessageType.HANDSHAKE, {
             "noise": {"pattern": pattern, "suite": suite,
                       "msg": msg1.hex()}}))
@@ -652,6 +686,7 @@ class HiveMindSlaveProtocol:
         self.hm.noise_transport = transport  # session encryption from here on
         self.noise_handshake = None
         self._noise_established = True
+        self._noise_auth_failure = None
         self._xx_retry_pin_id = None
         LOG.info("protocol v3 Noise session established "
                  f"(pattern={self._noise_pattern})")

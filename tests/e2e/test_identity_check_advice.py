@@ -129,8 +129,6 @@ def test_a_stale_cached_psk_is_not_reported_as_a_wrong_password(tmp_path, identi
     assert json.loads(cache_file.read_text()) == good_cache
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#326")
 def test_a_retry_during_a_slow_derivation_keeps_the_first_handshake(identity):
     """argon2id can take longer than the 5 s retry of ``wait_for_handshake``.
     A second handshake started then cannot read the reply to the first one,
@@ -201,8 +199,6 @@ def test_a_retry_during_a_slow_derivation_keeps_the_first_handshake(identity):
             client.close()
 
 
-@pytest.mark.xfail(strict=True, raises=ConnectionRefusedError,
-                   reason="hivemind-websocket-client#326")
 def test_an_outage_after_a_recovery_is_not_a_wrong_password(master, identity):
     """The client recovers from a wrong password when the password is
     corrected. A later outage is an outage, not a wrong password."""
@@ -210,7 +206,7 @@ def test_an_outage_after_a_recovery_is_not_a_wrong_password(master, identity):
     client = HiveMessageBusClient(identity=identity)
     try:
         with pytest.raises(ConnectionRefusedError, match="password is wrong"):
-            client.connect(FakeBus(), handshake_max_retries=1)
+            client.connect(FakeBus(), handshake_max_retries=4)
         client.password = PASSWORD
         assert client.handshake_event.wait(40)
 

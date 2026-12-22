@@ -130,8 +130,6 @@ class TestConnectionState:
         assert proto._server_handshake_payload is None
         assert proto.internal_protocol.node_id == ""
 
-    @pytest.mark.xfail(strict=True, raises=AssertionError,
-                       reason="hivemind-websocket-client#326")
     @patch("hivemind_bus_client.protocol.HandShake")
     def test_a_start_that_outlives_its_connection_is_discarded(self, _handshake_cls):
         """The PSK derivation is slow, and the socket can be replaced while it
@@ -700,6 +698,8 @@ class TestNoiseKKFallback:
             transport_cls.return_value.remote_static_key = b"pinned-key"
             proto.receive_noise_handshake(message.payload)
         assert proto.hm.noise_transport is not None
+        with patch("hivemind_bus_client.protocol.HandShake"):
+            proto.reset_connection_state()  # the next attempt is a new connection
         assert _selected_pattern(proto) == "KKpsk0"
 
     def test_a_failed_xx_is_not_a_failed_kk(self):
