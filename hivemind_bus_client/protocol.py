@@ -462,6 +462,18 @@ class HiveMindSlaveProtocol:
             return f"{cfg.host}:{cfg.port}"
         return self.internal_protocol.node_id or "unknown"
 
+    def _pinned_server_key(self) -> str | None:
+        """The key pinned for this server.
+
+        An async client with no host:port pin reads the ``node_id`` pin: older
+        async clients pinned there. The sync client never did, so a ``node_id``
+        pin that it finds belongs to the HTTP client.
+        """
+        pinned = self.identity.get_pinned_noise_key(self._noise_pin_id)
+        if pinned or not getattr(self.hm, "reads_node_id_pin", False):
+            return pinned
+        return self.identity.get_pinned_noise_key(self.node_id)
+
     def _emit(self, message: HiveMessage):
         """Send a protocol frame through the bound client.
 
@@ -503,7 +515,7 @@ class HiveMindSlaveProtocol:
         noise_params = payload.get("noise")
         if not isinstance(noise_params, dict):
             return False
-        pinned = self.identity.get_pinned_noise_key(self._noise_pin_id)
+        pinned = self._pinned_server_key()
         return select_noise_options(noise_params.get("patterns") or [],
                                     noise_params.get("suites") or [],
                                     pinned) is not None
@@ -594,27 +606,32 @@ class HiveMindSlaveProtocol:
             self._abort_noise("Noise handshake failure")
             return
 
-        # TOFU-then-pin the server's static key (§3.4.5)
+        # TOFU-then-pin the server's static key (§3.5)
         pin_id = self._noise_pin_id
-        pinned = self.identity.get_pinned_noise_key(pin_id)
+        endpoint_pin = self.identity.get_pinned_noise_key(pin_id)
+        pinned = self._pinned_server_key()
         if pinned and transport.remote_static_key != pinned:
+            repair = "hivemind-client forget-server"
+            if not endpoint_pin or getattr(self.hm, "config", None) is None:
+                # the pin is under node_id, where a host and port cannot find it
+                repair += f" --pinned-key {pinned}"
             LOG.error(
                 f"server Noise static key CHANGED for {pin_id} — refusing "
                 "to connect. If you did not reinstall or replace the "
                 "master, another machine may be answering at this address. "
-                "If you did, the pinned key is stale: run "
-                "'hivemind-client forget-server' to drop it and reconnect "
-                "to trust the new key.")
+                f"If you did, the pinned key is stale: run '{repair}' to "
+                "drop it and reconnect to trust the new key.")
             # Latch the reason before the abort closes the socket, so a
             # waiter that wakes to a dead connection finds the refusal and
             # not a bare send failure.
             self._latch_refusal(
                 f"the server Noise static key for {pin_id} does not match "
-                "the pinned key. Run 'hivemind-client forget-server' if the "
-                "master was reinstalled or replaced")
+                "the pinned key. Another machine may be answering at this "
+                f"address. Run '{repair}' only if the master was reinstalled "
+                "or replaced")
             self._abort_noise("pinned key mismatch")
             return
-        if not pinned and transport.remote_static_key:
+        if not endpoint_pin and transport.remote_static_key:
             self.identity.pin_noise_key(pin_id, transport.remote_static_key)
 
         try:
@@ -676,15 +693,14 @@ class HiveMindSlaveProtocol:
     def _is_failed_kk_attempt(self) -> bool:
         return (not self._noise_established
                 and self._noise_pattern == NOISE_PATTERN_KK
-                and bool(self.identity.get_pinned_noise_key(
-                    self._noise_pin_id)))
+                and bool(self._pinned_server_key()))
 
     def _kk_candidate_pin(self) -> str | None:
         """The pinned server key, unless ``KKpsk0`` just failed against it."""
         pin_id = self._noise_pin_id
         if self._xx_retry_pin_id == pin_id:
             return None
-        return self.identity.get_pinned_noise_key(pin_id)
+        return self._pinned_server_key()
 
     def _note_kk_failure(self) -> None:
         """Retry once with ``XXpsk2`` after a failed ``KKpsk0``; keep the pin.
