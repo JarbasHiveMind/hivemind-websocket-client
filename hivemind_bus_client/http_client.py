@@ -620,6 +620,9 @@ class HiveMindHTTPClient(threading.Thread):
     def connect(self, bus=None, protocol=None, site_id=None,
                 handshake_max_retries=DEFAULT_HANDSHAKE_MAX_RETRIES):
         LOG.info("Connecting...")
+        # Fail closed before the handshake: the first Noise contact must pin
+        # the server key, and an identity that refuses to persist cannot.
+        self.identity._refuse_if_it_would_create_the_shared_file("pin a server key in")
         if bus is None:
             bus = FakeBus()
         # The site this connection reports is the client's, not the identity's
