@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.3a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.3a1) (2026-12-22)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.2a3...1.3.3a1)
+
+**Closed issues:**
+
+- HTTP client connect does not refuse an identity that cannot persist [\#320](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/320)
+
+**Merged pull requests:**
+
+- fix: HTTP client connect refuses an identity that cannot persist [\#337](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/337) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.2a3](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.2a3) (2026-12-22)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.2a2...1.3.2a3)
@@ -369,17 +381,9 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.4a1...1.1.5a1)
 
-**Closed issues:**
-
-- Client answers a mid-session HANDSHAKE and is closed with 1008 by its own reply [\#231](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/231)
-
 ## [1.1.4a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.4a1) (2026-09-10)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.3a2...1.1.4a1)
-
-**Merged pull requests:**
-
-- fix: don't restart the Noise handshake after establishment [\#232](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/232) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.1.3a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.3a2) (2026-09-09)
 
@@ -392,10 +396,6 @@
 ## [1.1.2a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.2a1) (2026-09-09)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.1a1...1.1.2a1)
-
-**Merged pull requests:**
-
-- fix\(identity\): keep key paths usable when the identity file moves [\#233](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/233) ([goldyfruit](https://github.com/goldyfruit))
 
 ## [1.1.1a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.1a1) (2026-09-04)
 
