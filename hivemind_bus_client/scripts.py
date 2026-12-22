@@ -101,7 +101,7 @@ def terminal(key: str, password: str, host: str, port: int, siteid: str):
     siteid = siteid or identity.site_id or "unknown"
     port = port or identity.default_port or 5678
 
-    if not host.startswith("ws://") and not host.startswith("wss://"):
+    if host and not host.startswith("ws://") and not host.startswith("wss://"):
         host = "ws://" + host
 
     if not key or not password or not host:
@@ -193,7 +193,7 @@ def escalate(key: str, password: str, host: str, port: int, siteid: str, msg: st
     siteid = siteid or identity.site_id or "unknown"
     port = port or identity.default_port or 5678
 
-    if not host.startswith("ws://") and not host.startswith("wss://"):
+    if host and not host.startswith("ws://") and not host.startswith("wss://"):
         host = "ws://" + host
 
     if not key or not password or not host:
@@ -246,7 +246,7 @@ def propagate(key: str, password: str, host: str, port: int, siteid: str, msg: s
     siteid = siteid or identity.site_id or "unknown"
     port = port or identity.default_port or 5678
 
-    if not host.startswith("ws://") and not host.startswith("wss://"):
+    if host and not host.startswith("ws://") and not host.startswith("wss://"):
         host = "ws://" + host
 
     if not key or not password or not host:
