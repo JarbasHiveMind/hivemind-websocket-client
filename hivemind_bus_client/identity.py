@@ -310,6 +310,16 @@ class NodeIdentity:
         """
         return self.IDENTITY_FILE.get("pinned_noise_keys") or {}
 
+    @property
+    def node_id_pins(self) -> Dict[str, str]:
+        """The pins stored under a server ``node_id``, not under host:port.
+
+        The HTTP client and older async clients make them. The identity file
+        does not record which address such a pin belongs to.
+        """
+        return {pin_id: key for pin_id, key in self.pinned_noise_keys.items()
+                if not (pin_id.isprintable() and re.fullmatch(r"\S+:\d+", pin_id))}
+
     def get_pinned_noise_key(self, node_id: str) -> Optional[str]:
         """Return the pinned Noise static public key for a node id, if any."""
         return self.pinned_noise_keys.get(node_id)

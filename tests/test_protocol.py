@@ -17,6 +17,8 @@ def _make_protocol() -> HiveMindSlaveProtocol:
     hm.session_id = "test-session"
     # the credential belongs to the link, so it lives on the client
     hm.password = "test-node-horse-battery-staple-92"
+    # the sync client: only the async client reads a node_id pin
+    hm.reads_node_id_pin = False
     identity = MagicMock(spec=NodeIdentity)
     identity.name = "test-node"
     proto = HiveMindSlaveProtocol(hm=hm, identity=identity, site_id="living-room")

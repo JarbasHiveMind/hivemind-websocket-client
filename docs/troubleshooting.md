@@ -64,7 +64,7 @@ Nothing listens at that host and port. Check `default_master` and `default_port`
 ## The server key changed
 
 ```text
-Error: HiveMind refused this identity: the server Noise static key for 127.0.0.1:15678 does not match the pinned key. Run 'hivemind-client forget-server' if the master was reinstalled or replaced
+Error: HiveMind refused this identity: the server Noise static key for 127.0.0.1:15678 does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client forget-server' only if the master was reinstalled or replaced
 ```
 
 The server shows a Noise key that is not the pinned key. `test-identity` prints only the `forget-server` advice for this refusal.

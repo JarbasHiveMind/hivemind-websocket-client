@@ -151,13 +151,16 @@ forgot pinned key for 127.0.0.1:15678
 the next connection will trust and pin the key it sees
 ```
 
-When no pin exists for that host and port, it lists the pins that do exist:
+It also removes a pin with the same key under the server `node_id`, where the HTTP client pins it, and prints that. When no pin exists for that host and port, it removes nothing and lists the pins that do exist:
 
 ```text
 no pinned key for 127.0.0.1:15678
-pinned servers: -----BEGIN PUBLIC KEY-----
-...
+pinned servers: none
+these pins are stored under a server node_id, which does not tell the address. To forget one, name its key:
+  --pinned-key 553e1edb05949a98...  (node_id: '-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQE...\n-----END PUBLIC KEY-----')
 ```
+
+`--pinned-key <key>` removes the `node_id` pin that holds that key. An empty key is an error, and the option cannot be combined with `--host` or `--port`.
 
 ## reset-pgp
 
@@ -175,7 +178,7 @@ Makes a new RSA key pair, prints the public key and saves the identity. With `--
 | `--port INTEGER` | `default_port` of the identity, then 5678 |
 | `--siteid TEXT` | `site_id` of the identity, then `unknown` |
 
-Without a key or a password, these commands raise `RuntimeError: NodeIdentity not set, please pass key/password/host or call 'hivemind-client set-identity'`. `send-mycroft` and `ping` raise the same error without a host. `terminal`, `escalate` and `propagate` without a host fail with `AttributeError: 'NoneType' object has no attribute 'startswith'` ([#327](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/327)).
+Without a key, a password or a host, these commands raise `RuntimeError: NodeIdentity not set, please pass key/password/host or call 'hivemind-client set-identity'`. An empty host in the identity counts as no host.
 
 ---
 [← Identity](identity.md) · [Home](index.md) · [Messages →](messages.md)

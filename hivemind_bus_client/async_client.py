@@ -29,6 +29,7 @@ from typing import Awaitable, Callable, Optional, Union
 
 import pybase64
 from ovos_bus_client import Message as MycroftMessage
+from ovos_bus_client.conf import MessageBusClientConf
 from ovos_bus_client.session import Session
 from ovos_utils.fakebus import FakeBus
 from ovos_utils.log import LOG
@@ -136,6 +137,10 @@ class AsyncHiveMessageBusClient:
         reply = await bus.wait_for_response(query, timeout=3.0)
         await bus.close()
     """
+
+    #: Older async clients pinned the server key under its ``node_id``. The
+    #: slave protocol checks that pin when there is no host:port pin.
+    reads_node_id_pin = True
 
     def __init__(self,
                  key: Optional[str] = None,
@@ -276,6 +281,19 @@ class AsyncHiveMessageBusClient:
     def site_id(self, val: str):
         self._site_id = val
 
+    @property
+    def config(self) -> MessageBusClientConf:
+        """The endpoint this client connects to, as the sync client has it.
+
+        The slave protocol pins the server's Noise key under
+        ``config.host:config.port``, and ``hivemind-client forget-server``
+        removes the pin under that id.
+        """
+        host = self._host
+        return MessageBusClientConf(
+            host=host.replace("ws://", "").replace("wss://", "").strip(),
+            port=self._port, route="/", ssl=host.startswith("wss://"))
+
     @staticmethod
     def build_url(key: str, host: str = "127.0.0.1", port: int = 5678,
                   useragent: str = "AsyncHiveMessageBusClientV0.0.1",
@@ -322,17 +340,15 @@ class AsyncHiveMessageBusClient:
             if self._site_id is not None:
                 self.protocol.site_id = self._site_id
 
-        host = self._host
-        use_ssl = host.startswith("wss://")
-        host = host.replace("ws://", "").replace("wss://", "").strip()
+        endpoint = self.config
         url = self.build_url(
-            key=self.key, host=host, port=self._port,
-            useragent=self.useragent, ssl=use_ssl,
+            key=self.key, host=endpoint.host, port=endpoint.port,
+            useragent=self.useragent, ssl=endpoint.ssl,
         )
         LOG.info(f"Connecting to HiveMind: {url}")
 
         ssl_ctx = None
-        if use_ssl and self.allow_self_signed:
+        if endpoint.ssl and self.allow_self_signed:
             ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
             ssl_ctx.check_hostname = False
             ssl_ctx.verify_mode = ssl.CERT_NONE
