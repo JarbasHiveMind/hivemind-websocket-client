@@ -147,6 +147,19 @@ def test_the_host_port_pin_wins_over_a_node_id_pin(identity):
     assert identity.pinned_noise_keys == {}
 
 
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="hivemind-websocket-client#340")
+def test_the_kk_candidate_reads_a_legacy_node_id_pin(identity):
+    identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
+    proto = _async_protocol(identity)
+
+    # Recreate the legacy on-disk state after HELLO: only the node_id pin exists.
+    identity.forget_noise_key(PIN_ID)
+    identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
+
+    assert proto._kk_candidate_pin() == SERVER_STATIC_KEY
+
+
 def test_a_wss_master_pins_under_the_bare_host(identity):
     identity.default_master = "wss://hive.example"
     proto = _async_protocol(identity)
