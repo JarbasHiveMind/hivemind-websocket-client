@@ -351,7 +351,7 @@ def forget_server(host: str, port: int, pinned_key: str):
     # pin with the same key is a pin of the same server
     key = pinned_key or identity.get_pinned_noise_key(pin_id)
     same_server = [node_id for node_id, pinned in identity.node_id_pins.items()
-                   if pinned == key]
+                   if pinned == key and (pinned_key or node_id != pin_id)]
     for node_id in same_server:
         identity.forget_noise_key(node_id)
 
@@ -370,8 +370,8 @@ def forget_server(host: str, port: int, pinned_key: str):
                   "client pins it")
         if identity.node_id_pins:
             print("the next connection of the sync client will trust and pin the "
-                  "key it sees. The async client and the HTTP client refuse that "
-                  "key if a pin below belongs to this server")
+                  "key it sees. If a pin below belongs to this server, the async "
+                  "client and the HTTP client accept only its key")
         else:
             print("the next connection will trust and pin the key it sees")
     else:

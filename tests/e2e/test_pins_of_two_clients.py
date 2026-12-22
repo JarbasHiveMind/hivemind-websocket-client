@@ -222,3 +222,28 @@ def test_the_command_in_the_refusal_repairs_a_pin_under_the_node_id(server, iden
     assert _pins(identity) == {}
     _connect_async(identity, server)
     assert set(_pins(identity)) == {server.ws_pin}
+
+
+@WEBSOCKET_CLIENTS
+def test_forget_server_after_the_http_client_is_repaired(server, identity, connect_ws):
+    """The pin that the HTTP client made after its repair is valid."""
+    connect_ws(identity, server)
+    _connect_http(identity, server)
+    node_id = server.master.identity.public_key
+    old_key = _pins(identity)[node_id]
+    server.change_noise_key()
+    _forget_server(identity, "--pinned-key", old_key)
+    _connect_http(identity, server)
+    new_key = _pins(identity)[node_id]
+    assert new_key != old_key
+    with pytest.raises(NOT_CONNECTED):
+        connect_ws(identity, server)
+
+    output = _forget_server(identity)
+
+    assert f"--pinned-key {new_key}" in output
+    assert ("If a pin below belongs to this server, the async client and the "
+            "HTTP client accept only its key") in output
+    connect_ws(identity, server)
+    assert _connect_http(identity, server) == "KKpsk0"
+    assert _pins(identity) == {server.ws_pin: new_key, node_id: new_key}

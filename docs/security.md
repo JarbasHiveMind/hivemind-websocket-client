@@ -114,7 +114,7 @@ hivemind-client --app docs-sat forget-server --pinned-key <key>
 
 `--pinned-key` never removes a `host:port` pin. An empty key is an error.
 
-When `forget-server` removes a `host:port` pin and lists a `node_id` pin of the same server with another key, the async client and the HTTP client still refuse the server. Name that key too.
+When `forget-server` removes a `host:port` pin and still lists a `node_id` pin, that pin can hold the old key or the current key of the server. The async client and the HTTP client accept only the key in the pin. Name that key only when one of these clients refuses the server.
 
 Use it only when you know that the hub changed its key. A changed key with no reinstall can mean that another machine answers at that address.
 

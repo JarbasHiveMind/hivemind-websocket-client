@@ -117,7 +117,20 @@ class TestForgetServer(unittest.TestCase):
                               "10.0.0.5:5678": "aa" * 32})
             self.assertIn(f"--pinned-key {'bb' * 32}  (node_id: 'other node')", output)
             self.assertNotIn("the next connection will trust", output)
-            self.assertIn("The async client and the HTTP client refuse", output)
+            self.assertIn("the next connection of the sync client will trust", output)
+            self.assertIn("If a pin below belongs to this server, the async "
+                          "client and the HTTP client accept only its key", output)
+
+    def test_a_host_with_an_invisible_character_is_reported_as_forgotten(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            identity = _make_identity(tmpdir)
+            identity.pin_noise_key("hive\u200b.example:5678", "cc" * 32)
+
+            output = self._run(identity, "--host", "hive\u200b.example")
+
+            self.assertIn("forgot pinned key for hive\u200b.example:5678", output)
+            self.assertNotIn("node_id", output)
+            self.assertEqual(len(identity.pinned_noise_keys), 2)
 
     def test_only_a_host_port_pin_says_nothing_about_the_http_client(self):
         with tempfile.TemporaryDirectory() as tmpdir:
