@@ -138,6 +138,10 @@ class AsyncHiveMessageBusClient:
         await bus.close()
     """
 
+    #: Older async clients pinned the server key under its ``node_id``. The
+    #: slave protocol checks that pin when there is no host:port pin.
+    reads_node_id_pin = True
+
     def __init__(self,
                  key: Optional[str] = None,
                  password: Optional[str] = None,

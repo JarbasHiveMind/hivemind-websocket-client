@@ -151,13 +151,16 @@ forgot pinned key for 127.0.0.1:15678
 the next connection will trust and pin the key it sees
 ```
 
-When no pin exists for that host and port, it lists the pins that do exist:
+It also removes a pin with the same key under the server `node_id`, where the HTTP client pins it, and prints that. When no pin exists for that host and port, it removes nothing and lists the pins that do exist:
 
 ```text
 no pinned key for 127.0.0.1:15678
-pinned servers: -----BEGIN PUBLIC KEY-----
-...
+pinned servers: none
+these pins are stored under a server node_id, which does not tell the address. To forget one, name its key:
+  --pinned-key 553e1edb05949a98...  (node_id: -----BEGIN PUBLIC KEY----- MIIBIjANBgkqhkiG9w0BAQE... -----END PUBLIC KEY-----)
 ```
+
+`--pinned-key <key>` removes the `node_id` pin that holds that key. It cannot be combined with `--host` or `--port`.
 
 ## reset-pgp
 

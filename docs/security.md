@@ -68,17 +68,18 @@ A `wss://` host adds TLS around the WebSocket. Noise gives the session its encry
 
 ## Server key pinning
 
-The sync client and the async client pin the server key under `host:port`, for example `127.0.0.1:15678`. A `ws://` or `wss://` scheme is not part of the id.
+The sync client and the async client pin the server key under `host:port`, for example `127.0.0.1:15678`. A `ws://` or `wss://` scheme is not part of the id. The HTTP client pins it under the `node_id` from the server `HELLO`. A hivemind-core `node_id` is its RSA public key. One identity can hold both pins for one server:
 
 ```text
 "pinned_noise_keys": {
+    "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQE...": "553e1edb05949a98197c2d21bab0bda3...",
     "127.0.0.1:15678": "553e1edb05949a98197c2d21bab0bda3..."
 }
 ```
 
-Older async clients pinned the server key under the `node_id` from the server `HELLO`. A hivemind-core `node_id` is its RSA public key. The client reads this legacy pin when no `host:port` pin exists. `HELLO` alone does not change the pin store. After the Noise handshake verifies the presented key against the legacy pin, the client copies the pin to `host:port` if that pin is absent and removes the legacy pin. This lets `forget-server` remove it. A `host:port` pin takes precedence during verification. The client never removes a legacy pin for a different key.
+Older async clients also pinned under `node_id`. The async client checks that pin when no `host:port` pin exists. After Noise verifies the same key, the client copies the pin to `host:port`. The `host:port` pin always takes precedence, because `HELLO` is not authenticated. The sync client does not read a `node_id` pin.
 
-The pinned key does not change by itself. When `KKpsk0` fails, for example because hivemind-core no longer has this node's key, the client retries once with `XXpsk2`. That retry must show the pinned hivemind-core key too. A different key stops the client, and the client does not reconnect.
+A connection never removes or replaces a pin. Only `forget-server` does. When `KKpsk0` fails, for example because hivemind-core no longer has this node's key, the client retries once with `XXpsk2`. That retry must show the pinned hivemind-core key too. A different key stops the client, and the client does not reconnect.
 
 ### Forget a server key
 
@@ -90,8 +91,28 @@ hivemind-client --app docs-sat forget-server
 
 ```text
 forgot pinned key for 127.0.0.1:15678
+forgot the same key under the server node_id, where the HTTP client pins it
 the next connection will trust and pin the key it sees
 ```
+
+The second line appears when a `node_id` pin holds the same key. Only the server has the private half of that key, so both pins belong to one server. The HTTP client then also trusts the next key that it sees.
+
+The identity file does not record the address of a `node_id` pin. When its key differs from the `host:port` pin, or when no `host:port` pin exists, `forget-server` keeps the pin and lists it:
+
+```text
+no pinned key for 127.0.0.1:15678
+pinned servers: none
+these pins are stored under a server node_id, which does not tell the address. To forget one, name its key:
+  --pinned-key 553e1edb05949a98...  (node_id: -----BEGIN PUBLIC KEY----- MIIBIjANBgkqhkiG9w0BAQE... -----END PUBLIC KEY-----)
+```
+
+Name the key to remove that pin. When a server presents a key that contradicts a `node_id` pin, the client log contains the same command:
+
+```bash
+hivemind-client --app docs-sat forget-server --pinned-key <key>
+```
+
+`--pinned-key` never removes a `host:port` pin.
 
 Use it only when you know that the hub changed its key. A changed key with no reinstall can mean that another machine answers at that address.
 

@@ -3,7 +3,7 @@
 ``hivemind-client forget-server`` removes the pin under host:port. The sync
 client pins the server Noise key there, and the async client must do the
 same. A pin that an older async client stored under the server node id must
-still guard the connection, under the id that forget-server removes.
+still guard the connection. No handshake removes a pin.
 """
 from unittest.mock import MagicMock, patch
 
@@ -40,8 +40,8 @@ def identity(tmp_path):
     return identity
 
 
-def _async_protocol(identity) -> HiveMindSlaveProtocol:
-    client = AsyncHiveMessageBusClient(identity=identity)
+def _protocol(identity, client_class=AsyncHiveMessageBusClient) -> HiveMindSlaveProtocol:
+    client = client_class(identity=identity)
     proto = HiveMindSlaveProtocol(client, identity=identity, site_id="s")
     # the RSA handshake reads a key file that this identity has no need for
     with patch("hivemind_bus_client.protocol.HandShake"):
@@ -67,16 +67,16 @@ def _complete_noise(proto: HiveMindSlaveProtocol, server_key: str) -> None:
         proto.receive_noise_handshake(message)
 
 
-def _forget_server(identity) -> str:
+def _forget_server(identity, *args) -> str:
     with patch("hivemind_bus_client.scripts.NodeIdentity",
                return_value=identity):
-        result = CliRunner().invoke(forget_server, [])
+        result = CliRunner().invoke(forget_server, args)
     assert result.exit_code == 0, result.output
     return result.output
 
 
 def test_forget_server_removes_the_pin_of_the_async_client(identity):
-    proto = _async_protocol(identity)
+    proto = _protocol(identity)
     _complete_noise(proto, SERVER_STATIC_KEY)
 
     assert identity.pinned_noise_keys == {PIN_ID: SERVER_STATIC_KEY}
@@ -87,7 +87,7 @@ def test_forget_server_removes_the_pin_of_the_async_client(identity):
 def test_a_pin_under_the_node_id_still_guards_the_server(identity):
     identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
 
-    proto = _async_protocol(identity)
+    proto = _protocol(identity)
 
     assert identity.pinned_noise_keys == {SERVER_NODE_ID: SERVER_STATIC_KEY}
     _complete_noise(proto, "cd" * 32)
@@ -96,28 +96,29 @@ def test_a_pin_under_the_node_id_still_guards_the_server(identity):
     assert identity.pinned_noise_keys == {SERVER_NODE_ID: SERVER_STATIC_KEY}
 
 
-def test_a_matching_noise_key_moves_the_node_id_pin_after_the_handshake(identity):
+def test_a_matching_noise_key_copies_the_node_id_pin_after_the_handshake(identity):
     identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
 
-    proto = _async_protocol(identity)
+    proto = _protocol(identity)
 
     assert identity.pinned_noise_keys == {SERVER_NODE_ID: SERVER_STATIC_KEY}
     _complete_noise(proto, SERVER_STATIC_KEY)
-    assert identity.pinned_noise_keys == {PIN_ID: SERVER_STATIC_KEY}
+    assert identity.pinned_noise_keys == {SERVER_NODE_ID: SERVER_STATIC_KEY,
+                                          PIN_ID: SERVER_STATIC_KEY}
 
 
 def test_an_unauthenticated_hello_cannot_move_the_node_id_pin(identity):
     identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
 
     identity.default_master = "ws://other.example"
-    rogue = _async_protocol(identity)
+    rogue = _protocol(identity)
     assert identity.pinned_noise_keys == {SERVER_NODE_ID: SERVER_STATIC_KEY}
     _complete_noise(rogue, "cd" * 32)
     assert rogue.hm.noise_transport is None
     assert identity.pinned_noise_keys == {SERVER_NODE_ID: SERVER_STATIC_KEY}
 
     identity.default_master = "ws://hive.example"
-    real = _async_protocol(identity)
+    real = _protocol(identity)
     _complete_noise(real, "cd" * 32)
     assert real.hm.noise_transport is None
     assert identity.pinned_noise_keys == {SERVER_NODE_ID: SERVER_STATIC_KEY}
@@ -127,7 +128,7 @@ def test_the_host_port_pin_wins_without_deleting_a_node_id_pin(identity):
     identity.pin_noise_key(PIN_ID, SERVER_STATIC_KEY)
     identity.pin_noise_key(SERVER_NODE_ID, "cd" * 32)
 
-    proto = _async_protocol(identity)
+    proto = _protocol(identity)
 
     assert identity.pinned_noise_keys == {
         PIN_ID: SERVER_STATIC_KEY,
@@ -143,16 +144,15 @@ def test_the_host_port_pin_wins_without_deleting_a_node_id_pin(identity):
     assert identity.pinned_noise_keys == {SERVER_NODE_ID: "cd" * 32}
 
 
-def test_a_verified_matching_legacy_pin_is_removed_when_a_host_pin_exists(identity):
+def test_a_forged_node_id_does_not_bypass_the_host_port_pin(identity):
     identity.pin_noise_key(PIN_ID, SERVER_STATIC_KEY)
-    identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
+    proto = _protocol(identity)
+    proto.internal_protocol.node_id = "a-node-id-with-no-pin"
 
-    proto = _async_protocol(identity)
-    _complete_noise(proto, SERVER_STATIC_KEY)
+    _complete_noise(proto, "cd" * 32)
 
+    assert proto.hm.noise_transport is None
     assert identity.pinned_noise_keys == {PIN_ID: SERVER_STATIC_KEY}
-    _forget_server(identity)
-    assert identity.pinned_noise_keys == {}
 
 
 def test_a_verified_endpoint_does_not_delete_another_endpoints_legacy_pin(identity):
@@ -161,7 +161,7 @@ def test_a_verified_endpoint_does_not_delete_another_endpoints_legacy_pin(identi
     identity.pin_noise_key(SERVER_NODE_ID, "cd" * 32)
     identity.default_master = "ws://other.example"
 
-    proto = _async_protocol(identity)
+    proto = _protocol(identity)
     _complete_noise(proto, SERVER_STATIC_KEY)
 
     assert proto.hm.noise_transport is not None
@@ -171,20 +171,55 @@ def test_a_verified_endpoint_does_not_delete_another_endpoints_legacy_pin(identi
     }
 
 
-def test_the_kk_candidate_reads_a_legacy_node_id_pin(identity):
+def test_a_failed_kk_with_a_node_id_pin_retries_once_with_xx(identity):
     identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
-    proto = _async_protocol(identity)
-
-    # Recreate the legacy on-disk state after HELLO: only the node_id pin exists.
-    identity.forget_noise_key(PIN_ID)
-    identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
-
+    proto = _protocol(identity)
     assert proto._kk_candidate_pin() == SERVER_STATIC_KEY
+
+    proto._noise_pattern = "KKpsk0"
+    assert proto.kk_attempt_failed()
+    proto._note_kk_failure()
+    assert proto._kk_candidate_pin() is None
+
+
+def test_a_node_id_pin_selects_noise_with_a_server_that_offers_only_kk(identity):
+    offer = {"max_protocol_version": 3,
+             "noise": {"patterns": ["KKpsk0"],
+                       "suites": ["25519_ChaChaPoly_SHA256"]}}
+    assert not _protocol(identity)._should_use_noise(offer)
+
+    identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
+    assert _protocol(identity)._should_use_noise(offer)
+
+
+def test_the_sync_client_ignores_a_node_id_pin(identity):
+    identity.pin_noise_key(SERVER_NODE_ID, "cd" * 32)
+    proto = _protocol(identity, HiveMessageBusClient)
+    assert proto._kk_candidate_pin() is None
+
+    _complete_noise(proto, SERVER_STATIC_KEY)
+
+    assert proto.hm.noise_transport is not None
+    assert identity.pinned_noise_keys == {SERVER_NODE_ID: "cd" * 32,
+                                          PIN_ID: SERVER_STATIC_KEY}
+
+
+def test_the_refusal_names_the_command_that_removes_the_pin(identity):
+    identity.pin_noise_key(SERVER_NODE_ID, SERVER_STATIC_KEY)
+    proto = _protocol(identity)
+    _complete_noise(proto, "cd" * 32)
+    assert (f"'hivemind-client forget-server --pinned-key {SERVER_STATIC_KEY}'"
+            in proto.hm._auth_rejected)
+
+    identity.pin_noise_key(PIN_ID, SERVER_STATIC_KEY)
+    proto = _protocol(identity)
+    _complete_noise(proto, "cd" * 32)
+    assert "'hivemind-client forget-server'" in proto.hm._auth_rejected
 
 
 def test_a_wss_master_pins_under_the_bare_host(identity):
     identity.default_master = "wss://hive.example"
-    proto = _async_protocol(identity)
+    proto = _protocol(identity)
     _complete_noise(proto, SERVER_STATIC_KEY)
 
     assert identity.pinned_noise_keys == {PIN_ID: SERVER_STATIC_KEY}
