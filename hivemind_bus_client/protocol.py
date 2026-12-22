@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 
+from cryptography.exceptions import InvalidTag
 from ovos_bus_client import Message as MycroftMessage
 from ovos_bus_client import MessageBusClient
 from ovos_bus_client.message import Message
@@ -20,11 +21,12 @@ from hivemind_bus_client.encryption import SupportedEncodings, SupportedCiphers,
 from hivemind_bus_client.hive_map import FloodIdCache, HiveMapper
 from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
-from hivemind_bus_client.noise import (NOISE_PATTERN_KK, NOISE_SUPPORTED, PROTOCOL_V3,
+from hivemind_bus_client.noise import (NOISE_PATTERN_KK, NOISE_PATTERN_XX,
+                                       NOISE_SUPPORTED, PROTOCOL_V3,
                                        NoiseTransport, NoiseHandshakeFailed,
                                        build_prologue, canonical_json,
-                                       forget_cached_psk, noise_protocol_name,
-                                       select_noise_options,
+                                       forget_cached_psk, load_cached_psk,
+                                       noise_protocol_name, select_noise_options,
                                        start_noise_handshake)
 from poorman_handshake import HandShake, PasswordHandShake
 from poorman_handshake.asymmetric.utils import load_RSA_key, verify_RSA
@@ -307,6 +309,11 @@ class HiveMindSlaveProtocol:
     _kk_failure_close_pending: bool = field(default=False, repr=False)
     _server_hello_payload: Optional[dict] = field(default=None, repr=False)
     _server_handshake_payload: Optional[dict] = field(default=None, repr=False)
+    # A fresh-XXpsk2 authentication failure, retained across socket resets for
+    # bounded waiters. It is not a wire rejection and does not stop reconnects.
+    _noise_auth_failure: Optional[str] = field(default=None, repr=False)
+    # True when this attempt used a cached PSK. Its failure may be a stale cache.
+    _noise_psk_from_cache: bool = field(default=False, repr=False)
 
     def bind_flood_cache(self, cache: FloodIdCache) -> None:
         """Share this node's PING flood dedup store with a co-located listener.
@@ -516,6 +523,7 @@ class HiveMindSlaveProtocol:
         bytes inside the regular HANDSHAKE envelope. The Noise payload carries
         this node's preference-ordered encodings and binarize capability.
         """
+        self._noise_psk_from_cache = False
         node_id = self.internal_protocol.node_id
         noise_params = server_payload.get("noise") or {}
         pinned = self._kk_candidate_pin()
@@ -531,6 +539,12 @@ class HiveMindSlaveProtocol:
         prologue = build_prologue(self._server_hello_payload or {},
                                   server_payload, name)
         LOG.info(f"starting protocol v3 handshake: {name}")
+        key_path = self.identity.noise_key
+        scope = self.hm.key
+        if (isinstance(key_path, str)
+                and (scope is None or isinstance(scope, str))):
+            cached_psk = load_cached_psk(key_path, node_id, scope)
+            self._noise_psk_from_cache = cached_psk is not None
         try:
             self.noise_handshake = start_noise_handshake(
                 initiator=True, pattern=pattern, suite=suite,
@@ -567,11 +581,22 @@ class HiveMindSlaveProtocol:
             return
         try:
             noise_payload = self.noise_handshake.read_message(msg)
-        except Exception:
+        except Exception as error:
             # wrong password / tampered prologue / bad static key -> fatal,
             # fails cryptographically at handshake time (§3.4.3)
-            LOG.exception("protocol v3 Noise handshake FAILED "
+            if isinstance(error, InvalidTag):
+                LOG.error("protocol v3 Noise handshake FAILED "
                           "(wrong password or tampered negotiation)")
+                if (self._noise_pattern == NOISE_PATTERN_XX
+                        and not self._noise_psk_from_cache):
+                    # A cached PSK may be stale; a fresh one is derived from
+                    # the password this connection was given.
+                    self._noise_auth_failure = (
+                        "the password is wrong: the server rejected the Noise "
+                        "PSK derived from it")
+            else:
+                LOG.exception("protocol v3 Noise handshake FAILED "
+                              "(wrong password or tampered negotiation)")
             self._note_kk_failure()
             # The PSK is one of the things this message authenticates, so the
             # rejection may mean the cached key was derived from a password

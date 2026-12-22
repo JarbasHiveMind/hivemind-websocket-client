@@ -66,15 +66,11 @@ def _assert_names_the_password(result):
     assert "Traceback" not in result.output
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#326")
 def test_a_wrong_password_is_named(identity):
     identity.password = WRONG_PASSWORD
     _assert_names_the_password(_run_test_identity(identity))
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#326")
 def test_a_wrong_password_is_named_with_the_default_timeout(identity):
     """The hub refuses a node after a few failed handshakes, with a reason
     that does not mention the password. The command stops before that."""
@@ -84,8 +80,6 @@ def test_a_wrong_password_is_named_with_the_default_timeout(identity):
     assert "too many failed handshakes" not in result.output
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#326")
 def test_a_wrong_password_is_named_when_the_hub_key_is_pinned(tmp_path, identity):
     """With a pinned key the first attempt is KKpsk0, which the hub closes."""
     assert _run_test_identity(identity).exit_code == 0
@@ -95,8 +89,6 @@ def test_a_wrong_password_is_named_when_the_hub_key_is_pinned(tmp_path, identity
     _assert_names_the_password(_run_test_identity(identity))
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#326")
 def test_a_changed_hub_key_gets_only_the_forget_server_advice(identity):
     identity.pin_noise_key(_pin_id(identity), OTHER_HUB_KEY)
     result = _run_test_identity(identity)

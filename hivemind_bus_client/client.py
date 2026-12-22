@@ -686,6 +686,14 @@ class HiveMessageBusClient(OVOSBusClient):
             self.handshake_event.wait(timeout=timeout)
             if self.handshake_event.is_set():
                 return
+            noise_auth_failure = getattr(
+                getattr(self, "protocol", None), "_noise_auth_failure", None)
+            if (max_retries is not None
+                    and isinstance(noise_auth_failure, str)
+                    and noise_auth_failure):
+                # A bounded caller needs the cause, not a timeout. Unbounded
+                # clients keep reconnecting so a rotated password can recover.
+                raise ConnectionRefusedError(noise_auth_failure)
             if self._auth_rejected:
                 # no number of retries fixes a wrong key or password
                 raise ConnectionRefusedError(

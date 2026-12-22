@@ -42,13 +42,13 @@ A 1008 close on a session that was already established is a protocol error, not 
 ## A wrong password
 
 ```text
-cryptography.exceptions.InvalidTag
-Error: could not reach HiveMind within 10s. Check the host and port in the identity file, and that hivemind-core is listening.
+Error: HiveMind refused this identity: the password is wrong: the server rejected the Noise PSK derived from it
+Check the access key and password with 'hivemind-client set-identity', and confirm the client is registered on the server with 'hivemind-core list-clients'.
 ```
 
-With protocol v3, the password is the Noise PSK. A wrong password makes the handshake fail on the client side. `test-identity` then reports a timeout, which tells you to check the host and the port. Check the password too. Issue [#326](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/326) tracks the wrong hint.
+With protocol v3, the password is the Noise PSK. A wrong password makes the handshake fail on the client side. `test-identity` names the password and does not report a timeout or a traceback.
 
-Fix: compare the password with the hub (`hivemind-core list-clients`), then run `hivemind-client --app <name> set-identity --password <password>`. That command also clears the PSK cache.
+Fix: compare the password with the server (`hivemind-core list-clients`), then run `hivemind-client --app <name> set-identity --password <password>`. That command also clears the PSK cache.
 
 ## The hub does not answer
 
@@ -59,16 +59,15 @@ Error: could not reach HiveMind within 5s. Check the host and port in the identi
 
 Nothing listens at that host and port. Check `default_master` and `default_port` in the identity, and check that `hivemind-core listen` runs. In Python, `connect()` with no `handshake_max_retries` retries forever. Pass a number to get `RuntimeError("timed out waiting for handshake")`.
 
-## The hub key changed
+## The server key changed
 
 ```text
 Error: HiveMind refused this identity: the server Noise static key for 127.0.0.1:15678 does not match the pinned key. Run 'hivemind-client forget-server' if the master was reinstalled or replaced
-Check the access key and password with 'hivemind-client set-identity', and confirm the client is registered on the server with 'hivemind-core list-clients'.
 ```
 
-The hub shows a Noise key that is not the pinned key. The second line of `test-identity` is about the access key and does not apply here ([#326](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/326)).
+The server shows a Noise key that is not the pinned key. `test-identity` prints only the `forget-server` advice for this refusal.
 
-Fix: if you reinstalled or restored the hub, run `hivemind-client --app <name> forget-server`. If you did not, find out which machine answers at that address before you trust it. [Security](security.md#server-key-pinning) has the details.
+Fix: if you reinstalled or restored the server, run `hivemind-client --app <name> forget-server`. If you did not, find out which machine answers at that address before you trust it. [Security](security.md#server-key-pinning) has the details.
 
 ## The client refuses to create the shared file
 
