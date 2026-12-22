@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.2a3](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.2a3) (2026-12-22)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.2a2...1.3.2a3)
+
+**Merged pull requests:**
+
+- docs: correct the no-host error of the connecting commands [\#344](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/344) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.2a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.2a2) (2026-12-22)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.2a1...1.3.2a2)
@@ -353,17 +361,9 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.6a1...1.1.6a2)
 
-**Merged pull requests:**
-
-- ci: run tests/e2e against the published hivemind-core [\#230](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/230) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.1.6a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.6a1) (2026-09-10)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.5a1...1.1.6a1)
-
-**Merged pull requests:**
-
-- test: e2e matrix asserts the v3-only handshake and captures the replayed frame at the wire [\#229](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/229) ([JarbasAl](https://github.com/JarbasAl))
 
 ## [1.1.5a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.5a1) (2026-09-10)
 
