@@ -93,7 +93,6 @@ def _not_an_object(path):
         json.dump(list(cache.items()), handle)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#322")
 @pytest.mark.parametrize("spoil", [
     pytest.param(_loosen, marks=pytest.mark.skipif(
         os.name != "posix", reason="POSIX file modes")),
@@ -119,7 +118,6 @@ def test_a_passed_password_keeps_the_other_entries_of_a_usable_cache(tmp_path):
     assert noise_module.load_cached_psk(key_path, "other-server", proto.hm.key) == bytes(32)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#322")
 def test_an_unsaved_identity_password_leaves_no_psk_on_disk(tmp_path):
     """Only the identity file decides whether the password is on disk."""
     proto = _protocol(tmp_path, stored=None, passed="an-unsaved-password")

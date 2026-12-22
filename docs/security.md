@@ -108,12 +108,14 @@ argon2id runs with `time_cost=3` and `memory_cost=64 MiB`. On a small board it t
 
 | Password | Where the derived key is |
 | :--- | :--- |
-| Stored in `_identity.json`, for example by `set-identity --password` | In memory and in a file next to the static key. A restart does not derive again. |
+| Stored in `_identity.json`, for example by `set-identity --password` | In a file next to the static key. A restart does not derive again. |
 | Passed by the caller, and not equal to the stored password | In memory only. A reconnect does not derive again. A restart does. |
 
 For one server, the derived key is as good as the password. `_identity.json` already holds the stored password in clear, with the same owner and the same folder, so the file next to it exposes nothing more. A passed password is on no disk, so its derived key is not on disk either. To keep both off the disk, pass the password to the client and do not store it with `set-identity`.
 
 `KKpsk0` does not remove the need for the derived key. It mixes the key into the first message.
+
+The client compares the password with the one in the identity file. A password that an application sets on the `NodeIdentity` object without `save()` is not in the file, so it counts as a passed password.
 
 The file is next to the static key:
 
@@ -128,6 +130,7 @@ unnamed-node_noise_psks.json
 - The client ignores a cache file with any group or other permission bit set, a file larger than 1 MiB, and a damaged file. It then derives the key again.
 - When the hub rejects a cached key, the client removes that entry. The next attempt derives from the current password.
 - A connection with a passed password does not read the entry for that server and access key, and removes it.
+- When the client must remove an entry from a file that it ignores, it deletes the whole file.
 - `set-identity --password` with a changed password deletes the whole file. Without this step, the first connection to each hub fails once before the client removes the stale entry.
 
 ---

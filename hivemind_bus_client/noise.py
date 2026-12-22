@@ -383,8 +383,8 @@ def _readable_by_others(path: str) -> bool:
         return False
 
 
-def _read_psk_cache(path: str) -> Dict[str, Any]:
-    """The cache file's contents, or an empty cache for anything unusable.
+def _read_psk_cache(path: str) -> Optional[Dict[str, Any]]:
+    """The cache file's contents, empty when there is no file, None when refused.
 
     Derivable state: a damaged, oversized or too-permissive cache costs one
     derivation, never a failed connection. A file others can read is refused
@@ -393,14 +393,14 @@ def _read_psk_cache(path: str) -> Dict[str, Any]:
     """
     try:
         if os.path.getsize(path) > _MAX_CACHE_BYTES or _readable_by_others(path):
-            return {}
+            return None
         with open(path, "r", encoding="utf-8") as handle:
             cache = json.load(handle)
     except FileNotFoundError:
         return {}
     except (OSError, ValueError, RecursionError):
-        return {}
-    return cache if isinstance(cache, dict) else {}
+        return None
+    return cache if isinstance(cache, dict) else None
 
 
 def _write_private_json(path: str, payload: dict) -> None:
@@ -457,7 +457,7 @@ def load_cached_psk(key_path: Optional[str], node_id: str,
     path = _psk_cache_path(key_path)
     if not path or not _cacheable_node_id(node_id):
         return None
-    encoded = _read_psk_cache(path).get(_cache_entry(node_id, scope))
+    encoded = (_read_psk_cache(path) or {}).get(_cache_entry(node_id, scope))
     if not isinstance(encoded, str):
         return None
     try:
@@ -488,7 +488,7 @@ def save_cached_psk(key_path: Optional[str], node_id: str,
         directory = os.path.dirname(path)
         if directory:
             os.makedirs(directory, exist_ok=True)
-        cache = _read_psk_cache(path)
+        cache = _read_psk_cache(path) or {}
         entry = _cache_entry(node_id, scope)
         if cache.get(entry) == psk.hex():
             return
@@ -507,13 +507,18 @@ def forget_cached_psk(key_path: Optional[str], node_id: str,
     """Drop a stored key.
 
     Called when the hub rejects the key we offered, which is how a rotated
-    password is noticed: the next attempt derives from the current one.
+    password is noticed: the next attempt derives from the current one. Also
+    called for a password that must leave no key on disk. A refused file can
+    still hold the key, so the whole file goes: no key in it is ever used.
     """
     path = _psk_cache_path(key_path)
     if not path or not _cacheable_node_id(node_id):
         return
     try:
         cache = _read_psk_cache(path)
+        if cache is None:
+            clear_cached_psks(key_path)
+            return
         if cache.pop(_cache_entry(node_id, scope), None) is None:
             return
         _write_private_json(path, cache)
