@@ -21,15 +21,26 @@ INFO - protocol v3 Noise session established (pattern=KKpsk0)
 When the hub presents a key that is not the pinned key, the client refuses the session and stops:
 
 ```text
-ConnectionRefusedError: HiveMind refused this identity: the server Noise static key for 127.0.0.1:15678 does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client forget-server' only if the master was reinstalled or replaced
+ConnectionRefusedError: HiveMind refused this identity: the server Noise static key for 127.0.0.1:15678 does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client --app docs-sat forget-server' only if the master was reinstalled or replaced
 ```
+
+This is the error of the sync client. The command contains `--app` when the identity has an application name. It does not contain the address, so add `--host` and `--port` when the client does not use the address in the identity ([#357](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/357)).
+
+After a key change, the other clients can fail with an error that does not name the key or the command. A wrong password can give the same errors:
+
+| Client | Error | Issue |
+| :--- | :--- | :--- |
+| async | `RuntimeError: timed out waiting for handshake`, or no return without `handshake_max_retries` | [#348](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/348) |
+| HTTP | `ConnectionRefusedError: HiveMind closed the session during the handshake` | [#361](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/361) |
+
+When the password is correct and the hub has a new key, `forget-server` repairs these clients too. [Forget a server key](#forget-a-server-key) shows how to select the pin.
 
 ## Steps
 
-1. Give the client and the hub the same password. The hub stores it with `hivemind-core add-client --password`, and the client with `hivemind-client set-identity --password`. The password never goes on the wire.
+1. Give the client and the hub the same password. The hub stores it with `hivemind-core add-client --password`, and the client with `hivemind-client --app <name> set-identity --password`. The password never goes on the wire.
 2. Connect once. The client trusts the hub key it sees and saves it in `pinned_noise_keys`.
-3. When you reinstall the hub or restore it from a backup, it has a new key. Run `hivemind-client --app <name> forget-server` on each client, then connect again.
-4. When you change the password, use `set-identity --password`. It clears the PSK cache.
+3. When the hub has a new key, for example after a reinstall, stop every application that uses the identity. On each client, run `hivemind-client --app <name> forget-server`, then start the applications again.
+4. When you change the password, use `hivemind-client --app <name> set-identity --password`. It clears the PSK cache.
 
 ## The handshake
 
@@ -77,13 +88,29 @@ The sync client and the async client pin the server key under `host:port`, for e
 }
 ```
 
-Older async clients also pinned under `node_id`. The async client checks that pin when no `host:port` pin exists. After Noise verifies the same key, the client copies the pin to `host:port`. The `host:port` pin always takes precedence, because `HELLO` is not authenticated. The sync client does not read a `node_id` pin.
+Older async clients also pinned under `node_id`, or under `unknown` when the server sent no `node_id`. The async client checks that pin when no `host:port` pin exists. After Noise verifies the same key, the client copies the pin to `host:port`. The `host:port` pin always takes precedence, because `HELLO` is not authenticated. The sync client does not read a `node_id` pin.
 
-A connection never removes or replaces a pin. Only `forget-server` does. When `KKpsk0` fails, for example because hivemind-core no longer has this node's key, the client retries once with `XXpsk2`. That retry must show the pinned hivemind-core key too. A different key stops the client, and the client does not reconnect.
+The pins are in the identity file, `~/.config/hivemind/<app>/_identity.json` for an application with a name.
+
+### When the server moves
+
+For the sync client and the async client, a new address is a new first contact. A different IP address, host name or port has no `host:port` pin. The client trusts the key that it sees and pins it under the new address. It does not compare that key with the pin of the old address, which stays in the file. An IP address and a host name of one server are two addresses.
+
+The Noise handshake fails when the other machine does not know the password. The pin is the protection against a machine that knows the password. A server that offers only protocol 2 gets the legacy handshake, and the client does not check the pin there ([#362](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/362)).
+
+After the first connection to the new address, compare the two entries in `pinned_noise_keys`. The same key under both addresses means the same server. A different key means that the server has a new key, or that another machine answers. If you did not reinstall the server, stop the client and find out which machine has that address.
+
+An async client that has a `node_id` pin for the server and no `host:port` pin for the new address checks the `node_id` pin. The HTTP client uses only the `node_id` pin, so its pin follows the server to the new address. A server with a new `node_id` is a new first contact for it.
+
+### What removes a pin
+
+A connection never removes or replaces a pin. Only `forget-server` does. When `KKpsk0` fails, for example because hivemind-core no longer has this node's key, the sync client retries once with `XXpsk2`. That retry must show the pinned hivemind-core key too. A different key stops the client, and the client does not reconnect.
 
 ### Forget a server key
 
-`forget-server` removes the pin for one `host:port`. The defaults come from the identity:
+Stop every client that uses the identity before you run `forget-server`. A client holds a copy of the identity in memory. When it saves that copy, it can write the old pin again ([#358](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/358)).
+
+`forget-server` removes the pin for one `host:port`. The defaults come from the identity. For a client that connects to a different address, add `--host` and `--port`:
 
 ```bash
 hivemind-client --app docs-sat forget-server
@@ -106,17 +133,23 @@ these pins are stored under a server node_id, which does not tell the address. T
   --pinned-key 553e1edb05949a98...  (node_id: '-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQE...\n-----END PUBLIC KEY-----')
 ```
 
-Name the key to remove that pin. When a server presents a key that contradicts a `node_id` pin, the client log contains the same command:
+Name the key to remove that pin. When the async client or the HTTP client refuses a key that contradicts a `node_id` pin, its log can contain this command:
 
 ```bash
 hivemind-client --app docs-sat forget-server --pinned-key <key>
 ```
 
-`--pinned-key` never removes a `host:port` pin. An empty key is an error.
+`--pinned-key` needs the full key. It never removes a `host:port` pin. An empty key is an error.
 
 When `forget-server` removes a `host:port` pin and still lists a `node_id` pin, that pin can hold the old key or the current key of the server. The async client and the HTTP client accept only the key in the pin. Name that key only when one of these clients refuses the server.
 
-Use it only when you know that the hub changed its key. A changed key with no reinstall can mean that another machine answers at that address.
+Use `forget-server` only when you know that the hub changed its key. A changed key with no reinstall can mean that another machine answers at that address.
+
+If the client is refused again after `forget-server`, check these causes:
+
+- A client of this identity was not stopped, and it wrote the old pin again.
+- The first line of the output names a different address. Add `--host` and `--port`.
+- The output lists a `node_id` pin, and the refused client is an async client or an HTTP client. Name the key of that pin.
 
 An application that reads the shared file as a fallback keeps its pins in the shared file. `forget-server` says so:
 
