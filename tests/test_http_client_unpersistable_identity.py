@@ -5,9 +5,10 @@ create the shared identity file. The first Noise contact must pin the server
 key, and that pin needs a write. The websocket clients refuse such an
 identity at the start of ``connect()`` (#295). The HTTP client must do the
 same, before it sends ``/connect`` to the server, with the error that names
-``--app`` and ``--shared``.
+``--app`` and ``--shared``, and before the protocol bind writes an RSA key
+into the shared directory.
 """
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -34,8 +35,6 @@ def _client(identity):
                               port=5678, identity=identity)
 
 
-@pytest.mark.xfail(strict=True, raises=ServerReached,
-                   reason="hivemind-websocket-client#320")
 def test_connect_refuses_an_unpersistable_identity(home):
     identity = NodeIdentity()
     assert identity.refuses_to_create_shared
@@ -46,6 +45,8 @@ def test_connect_refuses_an_unpersistable_identity(home):
             client.connect(handshake_max_retries=1)
     assert "--shared set-identity" in str(refusal.value)
     post.assert_not_called()
+    # the protocol bind generates an RSA key in the shared directory
+    assert [p for p in home.rglob("*") if p.is_file()] == []
 
 
 def test_connect_with_an_app_identity_reaches_the_server(home):

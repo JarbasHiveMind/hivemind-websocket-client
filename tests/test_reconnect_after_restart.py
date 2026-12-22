@@ -8,13 +8,25 @@ server has forgotten.
 """
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from hivemind_bus_client.http_client import HiveMindHTTPClient
+from hivemind_bus_client.identity import NodeIdentity
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
 
 
 def _client():
+    # connect() refuses an identity that cannot pin the server key (#320),
+    # so the client gets an identity of its own application.
     with patch.object(HiveMindHTTPClient, "start", lambda self: None):
         return HiveMindHTTPClient(key="k", password="p",
-                                  host="http://127.0.0.1", port=1234)
+                                  host="http://127.0.0.1", port=1234,
+                                  identity=NodeIdentity(app_name="reconnect-test"))
 
 
 def _connect_with_stale_session(client, protocol):
