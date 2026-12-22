@@ -40,9 +40,9 @@ def test_connect_refuses_an_unpersistable_identity(home):
     assert identity.refuses_to_create_shared
     client = _client(identity)
     with patch("hivemind_bus_client.http_client.requests.post",
-               side_effect=ServerReached) as post:
-        with pytest.raises(ValueError, match="--app <your-app>") as refusal:
-            client.connect(handshake_max_retries=1)
+               side_effect=ServerReached) as post, \
+            pytest.raises(ValueError, match="--app <your-app>") as refusal:
+        client.connect(handshake_max_retries=1)
     assert "--shared set-identity" in str(refusal.value)
     post.assert_not_called()
     # the protocol bind generates an RSA key in the shared directory
@@ -52,7 +52,7 @@ def test_connect_refuses_an_unpersistable_identity(home):
 def test_connect_with_an_app_identity_reaches_the_server(home):
     client = _client(NodeIdentity(app_name="http-test-app"))
     with patch("hivemind_bus_client.http_client.requests.post",
-               side_effect=ServerReached) as post:
-        with pytest.raises(ServerReached):
-            client.connect(handshake_max_retries=1)
+               side_effect=ServerReached) as post, \
+            pytest.raises(ServerReached):
+        client.connect(handshake_max_retries=1)
     post.assert_called_once()
