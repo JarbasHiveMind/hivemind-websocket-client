@@ -98,8 +98,6 @@ def test_a_pin_under_the_node_id_still_guards_the_server(identity):
     assert identity.pinned_noise_keys == {SERVER_NODE_ID: SERVER_STATIC_KEY}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#355")
 def test_a_pin_under_unknown_still_guards_a_server_with_no_node_id(identity):
     """Older async clients pinned under "unknown" when HELLO had no node_id."""
     identity.pin_noise_key("unknown", SERVER_STATIC_KEY)
@@ -244,8 +242,6 @@ def test_the_refusal_names_the_command_that_removes_the_pin(identity):
     assert "Another machine may be answering" in proto.hm._auth_rejected
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#356")
 @pytest.mark.parametrize("pin_id", [PIN_ID, SERVER_NODE_ID], ids=["host_port", "node_id"])
 def test_the_command_in_the_refusal_removes_the_pin_of_an_app(tmp_path, monkeypatch, pin_id):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
