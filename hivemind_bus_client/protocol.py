@@ -536,7 +536,10 @@ class HiveMindSlaveProtocol:
                 initiator=True, pattern=pattern, suite=suite,
                 password=self.hm.password, node_id=node_id,
                 prologue=prologue, key_path=self.identity.noise_key,
-                remote_pubkey=pinned, cache_scope=self.hm.key)
+                remote_pubkey=pinned, cache_scope=self.hm.key,
+                # the identity file already stores its own password in clear;
+                # any other password must leave nothing on disk
+                persist_psk=self.hm.password == self.identity.password)
             self._noise_pattern = pattern
             noise_payload = canonical_json({
                 "binarize": self.binarize,

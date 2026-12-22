@@ -104,7 +104,18 @@ An application that reads the shared file as a fallback keeps its pins in the sh
 
 ## The PSK cache
 
-argon2id runs with `time_cost=3` and `memory_cost=64 MiB`. On a small board it takes seconds. The result changes only when the password or the hub's `node_id` changes, so the client stores it next to the static key:
+argon2id runs with `time_cost=3` and `memory_cost=64 MiB`. On a small board it takes seconds. The result changes only when the password or the server's `node_id` changes, so the client derives it once and keeps it. The source of the password decides where:
+
+| Password | Where the derived key is |
+| :--- | :--- |
+| Stored in `_identity.json`, for example by `set-identity --password` | In memory and in a file next to the static key. A restart does not derive again. |
+| Passed by the caller, and not equal to the stored password | In memory only. A reconnect does not derive again. A restart does. |
+
+For one server, the derived key is as good as the password. `_identity.json` already holds the stored password in clear, with the same owner and the same folder, so the file next to it exposes nothing more. A passed password is on no disk, so its derived key is not on disk either. To keep both off the disk, pass the password to the client and do not store it with `set-identity`.
+
+`KKpsk0` does not remove the need for the derived key. It mixes the key into the first message.
+
+The file is next to the static key:
 
 ```text
 unnamed-node_noise.key
@@ -116,6 +127,7 @@ unnamed-node_noise_psks.json
 - The file holds at most 32 entries. A new entry pushes out the oldest.
 - The client ignores a cache file with any group or other permission bit set, a file larger than 1 MiB, and a damaged file. It then derives the key again.
 - When the hub rejects a cached key, the client removes that entry. The next attempt derives from the current password.
+- A connection with a passed password does not read the entry for that server and access key, and removes it.
 - `set-identity --password` with a changed password deletes the whole file. Without this step, the first connection to each hub fails once before the client removes the stale entry.
 
 ---
