@@ -704,6 +704,46 @@ class TestNoiseKKFallback:
             proto.reset_connection_state()  # the next attempt is a new connection
         assert _selected_pattern(proto) == "KKpsk0"
 
+    @pytest.mark.xfail(strict=True, reason="hivemind-websocket-client#326")
+    def test_an_unusable_pin_drops_the_connection_and_retries_with_xx(self):
+        """A pin that is not a valid public key makes message 1 raise
+        ValueError. ``wait_for_handshake`` ignores a ValueError, so on that
+        thread only a dropped connection leads to the XXpsk2 attempt."""
+        proto = _make_protocol()
+        proto.hm.config.host = "hive.example"
+        proto.hm.config.port = 5678
+        proto.identity.get_pinned_noise_key.return_value = "00" * 32
+        proto.internal_protocol = MagicMock(node_id="test-node-id")
+        proto._emit = MagicMock()
+        proto.hm.close_connection.side_effect = proto.reset_connection_state
+        payload = {"noise": {"patterns": ["KKpsk0", "XXpsk2"],
+                             "suites": ["25519_ChaChaPoly_SHA256"]}}
+        with patch("hivemind_bus_client.protocol.start_noise_handshake") as start, \
+                patch("hivemind_bus_client.protocol.build_prologue", return_value=b""), \
+                patch("hivemind_bus_client.protocol.HandShake"):
+            start.return_value.write_message.side_effect = ValueError("bad key")
+            try:
+                proto.start_noise_handshake(payload)
+            except ValueError:
+                pass
+        proto._emit.assert_not_called()
+        proto.hm.close_connection.assert_called_once()
+        assert _selected_pattern(proto) == "XXpsk2"
+
+    def test_a_start_that_raises_does_not_block_the_next_start(self):
+        proto = _make_protocol()
+        proto.identity.get_pinned_noise_key.return_value = None
+        with patch("hivemind_bus_client.protocol.load_cached_psk",
+                   side_effect=OSError("disk")):
+            proto.identity.noise_key = "node.key"
+            proto.hm.key = "access-key"
+            proto.internal_protocol = MagicMock(node_id="test-node-id")
+            with pytest.raises(OSError):
+                proto.start_noise_handshake(
+                    {"noise": {"patterns": ["XXpsk2"],
+                               "suites": ["25519_ChaChaPoly_SHA256"]}})
+        assert _selected_pattern(proto) == "XXpsk2"
+
     def test_a_failed_xx_is_not_a_failed_kk(self):
         proto, message = self._protocol_failing_handshake("XXpsk2", b"pinned-key")
         proto.receive_noise_handshake(message.payload)
