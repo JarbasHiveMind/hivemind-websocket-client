@@ -1098,17 +1098,16 @@ class HiveMindSlaveProtocol:
         # offer to receive_noise_handshake would abort the handshake as a
         # malformed envelope and discard the genuine reply behind it.
         noise = message.payload.get("noise")
-        if isinstance(noise, dict) and self.noise_handshake is not None:
-            if "msg" not in noise:
-                LOG.debug("ignoring a repeated HANDSHAKE offer received "
-                          "while the Noise handshake is in flight")
-                return
-            self.receive_noise_handshake(message.payload)
-            return
+        # An offer without Noise is ignored too: it must not start the legacy
+        # handshake beside the Noise handshake.
         if self.noise_handshake is not None:
-            self._abort_noise("the server left the Noise handshake for the "
-                              "legacy handshake")
-            return
+            if isinstance(noise, dict) and "msg" in noise:
+                self.receive_noise_handshake(message.payload)
+                return
+            if "envelope" not in message.payload:
+                LOG.debug("ignoring a HANDSHAKE offer received while the "
+                          "Noise handshake is in flight")
+                return
         # master is performing the handshake
         if "envelope" in message.payload:
             envelope = message.payload["envelope"]

@@ -70,7 +70,7 @@ Each request carries `authorization=base64(useragent:key)` as a query parameter.
 | `identity` | `None` | A `NodeIdentity`. Without it the client uses the shared file and logs a warning. |
 | `useragent` | `"HiveMindHTTPClientV1.0"` | Name sent with the access key |
 | `http_timeout` | `30` (`HTTP_TIMEOUT`) | Seconds for each HTTP request |
-| `max_protocol_version` | `3` | Set `2` to force the legacy handshake. A client with a [pinned server key](security.md#a-pinned-server-without-protocol-3) then refuses to connect |
+| `max_protocol_version` | `3` | Set `2` to force the legacy handshake. A client with a [pinned server key](security.md#a-pinned-server-without-protocol-3) then raises `ConnectionRefusedError` |
 | `compress`, `binarize`, `share_bus`, `internal_bus`, `bin_callbacks` | as the WebSocket client | See [Install and connect](install-and-connect.md#reference) |
 
 `connect(bus=None, protocol=None, site_id=None, handshake_max_retries=5)` raises `ConnectionRefusedError` after 5 handshake retries by default, where the WebSocket client retries forever.

@@ -56,14 +56,14 @@ When the password is correct and hivemind-core has a new key, `forget-server` re
 
 ## The handshake
 
-The hub sends `HELLO` and `HANDSHAKE` in cleartext. `HANDSHAKE` lists the hub's highest protocol version and its Noise patterns and suites. The client runs Noise when the hub offers protocol 3 or higher, the client's `max_protocol_version` is 3, the client has a password, and both sides share a pattern and a suite. Else the pin decides. A client with no pin for the server falls back to the legacy handshake. A client with a pin sends nothing and stops ([A pinned server without protocol 3](#a-pinned-server-without-protocol-3)).
+hivemind-core sends `HELLO` and `HANDSHAKE` in cleartext. `HANDSHAKE` lists its highest protocol version and its Noise patterns and suites. The client runs Noise when hivemind-core offers protocol 3 or higher, the client's `max_protocol_version` is 3, the client has a password, and both sides share a pattern and a suite. Else the pin decides. A client that finds no pin for the server falls back to the legacy handshake. A client that finds a pin sends nothing and stops ([A pinned server without protocol 3](#a-pinned-server-without-protocol-3)).
 
 In the legacy handshake, the client checks an envelope that the server makes from the password. If the envelope does not agree with the password, the client logs an error and closes the connection. Make sure that the server stores the same password for the access key of the client. The client also refuses a password that is too weak. This check is weaker than the Noise handshake. Use a server with protocol 3 when the client must authenticate the server.
 
 ```mermaid
 flowchart TD
     A[HELLO and HANDSHAKE from the hub, cleartext] --> B{hub offers v3, client max_protocol_version is 3, password set?}
-    B -- no --> LP{key pinned for this server?}
+    B -- no --> LP{pin found for this server?}
     LP -- no --> L[legacy handshake]
     LP -- yes --> STOP
     B -- yes --> C{key pinned for this server and hub offers KKpsk0?}
@@ -93,7 +93,7 @@ The prologue binds the cleartext negotiation into the handshake. A change to `HE
 
 Before the session exists, the client accepts only `HELLO` and `HANDSHAKE`. On any other frame, or on a frame that it cannot read, it logs an error and closes the connection.
 
-After the handshake, the Noise transport encrypts every frame with sequential nonces, `HELLO` included. Set `max_protocol_version=2` on the client to force the legacy handshake. A client that has a pin for the server then refuses to connect.
+After the handshake, the Noise transport encrypts every frame with sequential nonces, `HELLO` included. Set `max_protocol_version=2` on the client to force the legacy handshake. A client that finds a pin for the server then raises `ConnectionRefusedError`.
 
 A `wss://` host adds TLS around the WebSocket. Noise gives the session its encryption and authentication with `ws://` and with `wss://`.
 
@@ -126,7 +126,7 @@ Do not use `--app` with the same access key for such an application. That comman
 
 For the sync client and the async client, a new address is a new first contact. A different IP address, host name or port has no `host:port` pin. The client trusts the key that it sees and pins it under the new address. It does not compare that key with the pin of the old address, which stays in the file. An IP address and a host name of one server are two addresses.
 
-The Noise handshake fails when the other machine does not know the password. The pin is the protection against a machine that knows the password. At a new address there is no pin, so a server that offers only protocol 2 gets the legacy handshake, which has no server key to check.
+The Noise handshake fails when the other machine does not know the password. The pin is the protection against a machine that knows the password. At a new address a client finds no `host:port` pin, so a server that offers only protocol 2 can get the legacy handshake, which has no server key to check.
 
 After the first connection to the new address, compare the two entries in `pinned_noise_keys`. The same key under both addresses means the same server. A different key means that the server has a new key, or that another machine answers. If you did not reinstall the server, stop the client and find out which machine has that address. A machine that completes the Noise handshake knows the password or the PSK that comes from it. If that machine is not yours, keep the client stopped and forget the pin of the new address. Then change the password on the server and on the client ([Steps](#steps), step 4).
 
@@ -134,7 +134,7 @@ An async client that has a `node_id` pin for the server and no `host:port` pin f
 
 ### A pinned server without protocol 3
 
-Only the Noise handshake can check a pin. When the client has a pin and the server offers no Noise handshake that the client can use, the client sends no handshake and stops:
+Only the Noise handshake can check a pin. When the client finds a pin and the server offers no Noise handshake that the client can use, the client sends no handshake and stops:
 
 ```text
 ConnectionRefusedError: HiveMind refused this identity: the server at 127.0.0.1:15678 offers no handshake that can check its pinned key. Another machine may be answering at this address. Run 'hivemind-client --app docs-sat forget-server' only if this server now has a release without protocol 3
@@ -142,14 +142,19 @@ ConnectionRefusedError: HiveMind refused this identity: the server at 127.0.0.1:
 
 There are two possible causes:
 
-- Another machine answers at the address of the server. Do not remove the pin. Find out which machine has that address.
-- You installed an older hivemind-core on the server, for example 4.0.0, which has no protocol 3. Install a release with protocol 3 again. If you must keep the older release, stop the client, run the command in the error, and start the client again. Without the pin, the client does not check which server answers.
+- Another machine answers at the address of the server. Do not remove the pin. Find out which machine has that address, for example in the device list of your router.
+- The server has an older hivemind-core, for example 4.0.0, which has no protocol 3. Upgrade it with `uv pip install -U --prerelease=allow hivemind-core`. Without `--prerelease=allow`, the command can select 4.0.0. If you must keep the older release, stop the client, run the command in the error, and start the client again. The client then checks only the password of the server, not its key.
 
 The client also stops when its own settings prevent the Noise handshake. The error then tells you to set a password and to keep `max_protocol_version` at 3.
 
-The client does not connect again by itself. After you correct the cause, start the application again.
+The client does not connect again by itself. When the server changes while an application runs, the log has the same reason in a line that ends with `Not reconnecting.` After you correct the cause, start the application again.
 
-The HTTP client raises `ConnectionRefusedError: HiveMind closed the session during the handshake`, and only its log has the reason ([issue #361, HTTP error without the cause](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/361)). It finds its pin with the `node_id` that the server announces. A machine that announces a different `node_id` is a first contact for the HTTP client, and it can get the legacy handshake ([issue #336, the HTTP client pins under `node_id`](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/336)). Use the sync client or the async client when the pin must protect the address.
+Only a `host:port` pin gives this protection against each machine at the address. A client that uses a `node_id` pin finds it with the `node_id` that the server announces, and nothing authenticates that value. A machine that announces a different `node_id`, or none, can get the legacy handshake:
+
+- The HTTP client uses only `node_id` pins ([issue #336, the HTTP client pins under `node_id`](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/336)). hivemind-core 4.0.0 announces a different `node_id` from a release with protocol 3. After such a downgrade, the HTTP client connects with the legacy handshake and gives no warning.
+- An async client can have only a `node_id` pin from an older release. Its next Noise connection adds the `host:port` pin.
+
+When the HTTP client does refuse the server, it raises `ConnectionRefusedError: HiveMind closed the session during the handshake`, and only its log has the reason ([issue #361, HTTP error without the cause](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/361)).
 
 ### What removes a pin
 

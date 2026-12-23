@@ -197,7 +197,7 @@ Constructor arguments of `HiveMessageBusClient` (`hivemind_bus_client/client.py`
 | `binarize` | `True` | Send binary frames when the hub also supports them. |
 | `share_bus` | `False` | Forward the local OVOS bus to the hub as `SHARED_BUS`. |
 | `internal_bus` | `None` | An OVOS bus client to use. Without it the client makes a `FakeBus`. |
-| `max_protocol_version` | `3` | Highest protocol version to offer. Set `2` to force the legacy handshake. A client with a [pinned server key](security.md#a-pinned-server-without-protocol-3) then refuses to connect. |
+| `max_protocol_version` | `3` | Highest protocol version to offer. Set `2` to force the legacy handshake. A client with a [pinned server key](security.md#a-pinned-server-without-protocol-3) then raises `ConnectionRefusedError`. |
 | `websocket_connect_timeout` | `WEBSOCKET_CONNECT_TIMEOUT` | Seconds before a stalled connection attempt is dropped. `None` or `0` disables it. |
 | `websocket_ping_interval`, `websocket_ping_timeout` | `None` | WebSocket keepalive. |
 

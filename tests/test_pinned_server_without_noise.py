@@ -203,6 +203,18 @@ def _offer(proto, offer):
     proto.handle_handshake(HiveMessage(HiveMessageType.HANDSHAKE, offer))
 
 
+@pytest.mark.parametrize("password, flag", [(PASSWORD, False), ("sat123", True)],
+                         ids=["no-password-flag", "weak-password"])
+def test_the_offer_itself_gives_the_reason(password, flag, identity):
+    """Not the timed retry, and not a reason that blames the password."""
+    identity.pin_noise_key("hive.example:5678", PIN)
+    proto = _protocol(identity)
+    proto.hm._password = password
+    _offer(proto, {"max_protocol_version": 2, "password": flag})
+    proto._emit.assert_not_called()
+    assert "pinned key" in (proto.hm._auth_rejected or "")
+
+
 @all_offers
 @password_flag
 def test_the_timed_retry_sends_no_frame(offer, password, identity):
@@ -234,15 +246,17 @@ def test_an_old_pin_of_the_async_client_counts(identity, pin_id):
     proto._emit.assert_not_called()
 
 
-def test_an_offer_without_noise_ends_a_noise_handshake(identity):
+def test_an_offer_without_noise_does_not_disturb_a_noise_handshake(identity):
     """No pin here: the first XXpsk2 handshake is in progress."""
     proto = _protocol(identity)
     _offer(proto, {"max_protocol_version": 3, "password": True,
                    "noise": {"patterns": ["XXpsk2"], "suites": SUITES}})
     proto._emit.assert_called_once()  # Noise message 1
+    handshake = proto.noise_handshake
     _offer(proto, {"max_protocol_version": 2, "password": True})
     proto._emit.assert_called_once()
-    proto.hm.close_connection.assert_called_once()
+    assert proto.noise_handshake is handshake is not None
+    proto.hm.close_connection.assert_not_called()
 
 
 @pytest.mark.parametrize("client_class, pin_id", [

@@ -98,9 +98,9 @@ If you did not reinstall or restore it, find out which machine answers at that a
 ConnectionRefusedError: HiveMind refused this identity: the server at 127.0.0.1:15678 offers no handshake that can check its pinned key. Another machine may be answering at this address. Run 'hivemind-client --app docs-sat forget-server' only if this server now has a release without protocol 3
 ```
 
-The client used protocol 3 with this server before, and the machine that answers does not offer it. The log of an HTTP client has the same reason.
+The client used the encrypted handshake of protocol 3 with this server before, and stored (pinned) the key of the server. The machine that answers does not offer protocol 3, so the client cannot check the key.
 
-Fix: if you installed an older hivemind-core, install a release with protocol 3 again and start the application again. If you did not change the server, find out which machine answers at that address, and keep the pin. [A pinned server without protocol 3](security.md#a-pinned-server-without-protocol-3) has the details.
+Fix: if you installed an older hivemind-core, for example 4.0.0, upgrade it on the server with `uv pip install -U --prerelease=allow hivemind-core`. Then start hivemind-core and the application again. If you did not change the server, find out which machine answers at that address, and keep the pin. [A pinned server without protocol 3](security.md#a-pinned-server-without-protocol-3) has the details, and the steps to keep an older release.
 
 ## The client refuses to create the shared file
 
