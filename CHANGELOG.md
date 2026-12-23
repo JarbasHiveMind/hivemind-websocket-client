@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.10a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.10a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.9a1...1.3.10a1)
+
+**Merged pull requests:**
+
+- fix: send the routing context of the HTTP client [\#387](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/387) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.9a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.9a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.8a1...1.3.9a1)
@@ -349,10 +357,6 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.12a1...1.1.13a1)
 
-**Merged pull requests:**
-
-- fix: retry a failed KKpsk0 once with XXpsk2 and keep the pinned key [\#250](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/250) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.1.12a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.12a1) (2026-09-16)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.11a1...1.1.12a1)
@@ -388,10 +392,6 @@
 ## [1.1.9a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.9a1) (2026-09-13)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.8a1...1.1.9a1)
-
-**Closed issues:**
-
-- Inbound BUS frames are emitted on the internal bus twice [\#251](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/251)
 
 **Merged pull requests:**
 
