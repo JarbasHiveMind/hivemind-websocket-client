@@ -97,8 +97,6 @@ def test_a_connect_that_times_out_ends_the_session_on_the_server(client):
     assert not client.connected.is_set()
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#396")
 def test_a_retry_that_cannot_be_sent_ends_the_session_on_the_server(client):
     del client.wait_for_handshake
 

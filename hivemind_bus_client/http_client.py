@@ -130,7 +130,11 @@ class HiveMindHTTPClient(threading.Thread):
                 raise ConnectionRefusedError(
                     "timed out waiting for HiveMind handshake")
             attempts += 1
-            self.protocol.start_handshake()
+            try:
+                self.protocol.start_handshake()
+            except Exception:
+                self.close_connection()  # same reason as the timeout
+                raise
         time.sleep(1) # let server process our "hello" response
 
     @property
