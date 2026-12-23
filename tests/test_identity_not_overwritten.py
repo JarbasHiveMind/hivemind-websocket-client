@@ -96,6 +96,7 @@ def test_a_site_set_on_the_client_is_what_gets_reported(node_identity):
     from unittest.mock import MagicMock, patch as _patch
 
     client = HiveMessageBusClient.__new__(HiveMessageBusClient)
+    client._init_worker_lifecycle()
     client.identity = node_identity
     client._site_id = "living-room"
     client.share_bus = False
@@ -201,6 +202,7 @@ def test_connecting_does_not_rewrite_the_nodes_site(node_identity):
     from unittest.mock import MagicMock, patch as _patch
 
     client = HiveMessageBusClient.__new__(HiveMessageBusClient)
+    client._init_worker_lifecycle()
     client.identity = node_identity
     client._site_id = None
     client.share_bus = False
