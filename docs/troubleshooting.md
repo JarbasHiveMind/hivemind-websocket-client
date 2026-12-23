@@ -68,17 +68,19 @@ A password is too weak when the `zxcvbn` library estimates less than 40 bits. `P
 
 Fix for both messages:
 
-1. Make a password, or use the password of the client when it is not too weak:
+1. After the second message, make a new password. After the first message, you can keep the password of the client:
 
    ```bash
    python3 -c "import secrets; print(secrets.token_hex(16))"
    ```
 
-2. Store it on the server. On hivemind-core 4.0.0, `add-client` with the access key of a registered client replaces its password. It also replaces the name and the administrator status, so give the same name, and add `--admin True` for an administrator:
+2. Store it on the server. On hivemind-core 4.0.0, `add-client` with the access key of a registered client replaces its password. `hivemind-core list-clients` shows the name and the access key:
 
    ```bash
-   hivemind-core add-client --name <name> --access-key <key> --password <password>
+   hivemind-core add-client --name <client name> --access-key <key> --password <password>
    ```
+
+   This command also replaces the name and the encryption key of the client. It removes the administrator status, unless you add `--admin True`.
 
 3. Restart hivemind-core.
 4. Store the same password on the client, then restart the client application:
@@ -87,15 +89,15 @@ Fix for both messages:
    hivemind-client --app <name> set-identity --password <password>
    ```
 
-`connect()` does not give the reason. The result is the same for both messages:
+`connect()` does not give the reason. The result is the same for both messages. Set `handshake_max_retries` on the async client, because `connect()` does not return without it:
 
 | Client | Default arguments | With `handshake_max_retries` |
 | :--- | :--- | :--- |
 | sync | Reconnects and logs the message each time. `connect()` does not return before a handshake completes. | `RuntimeError: timed out waiting for handshake` |
 | async | Closes the connection and does not reconnect. `connect()` does not return. | `RuntimeError: timed out waiting for handshake` |
-| HTTP | `ConnectionRefusedError: HiveMind closed the session during the handshake` | The same error |
+| HTTP | `ConnectionRefusedError: HiveMind closed the session during the handshake` | `ConnectionRefusedError: HiveMind closed the session during the handshake` |
 
-[Security](security.md#the-handshake) tells what the legacy handshake does not protect against.
+[Security: the handshake](security.md#the-handshake) tells what the legacy handshake does not protect against.
 
 ## The hub does not answer
 

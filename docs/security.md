@@ -35,14 +35,14 @@ ConnectionRefusedError: HiveMind refused this identity: the server Noise static 
 
 The hub sends `HELLO` and `HANDSHAKE` in cleartext. `HANDSHAKE` lists the hub's highest protocol version and its Noise patterns and suites. The client runs Noise when the hub offers protocol 3 or higher, the client's `max_protocol_version` is 3, the client has a password, and both sides share a pattern and a suite. Else it falls back to the legacy handshake.
 
-In the legacy handshake, the client and the server each send an envelope: a random number and a hash of the password with that number. The client logs an error and closes the connection when the envelope of the server does not agree with the password, also when the server stores no password for the access key. It also refuses to start with a password that is too weak. [Troubleshooting](troubleshooting.md#the-client-refuses-the-legacy-handshake) has the messages and the repair.
+In the legacy handshake, the client and the server each send an envelope: a random number and a hash of the password with that number. The client logs an error and closes the connection when the envelope of the server does not agree with the password, also when the server stores no password for the access key. It also refuses to start with a password that is too weak. [Troubleshooting: the client refuses the legacy handshake](troubleshooting.md#the-client-refuses-the-legacy-handshake) has the messages and the repair.
 
-The sync, async and HTTP clients of `hivemind-bus-client` 1.3.7a1 and later refuse these servers. In 1.3.5a1 and 1.3.6a1, all three clients connected to a server that stored no password for the access key, and the async client and the HTTP client connected with a weak password.
+The sync, async and HTTP clients of `hivemind-bus-client` 1.3.7a1 and later refuse a server that stores no password for the access key, and refuse to start with a weak password. In 1.3.5a1 and 1.3.6a1, all three clients connected to a server that stored no password for the access key, and the async client and the HTTP client connected with a weak password.
 
 The legacy handshake does not authenticate the server:
 
 - The client can report a session with a server that does not know the password. That server cannot read the messages, but the messages do not reach the correct server.
-- A server that receives the envelope of the client can try passwords against it. It can read the messages when it finds the password. A long random password prevents this.
+- A server that receives the envelope of the client can try passwords against it, and so can a person who reads the traffic of a `ws://` connection. With the password, they can read the messages. A long random password prevents this.
 - The client does not compare the server with its pin in this handshake. The server selects the protocol before the client can authenticate it, and no client setting refuses the legacy handshake. A correct server with protocol 3 thus does not prevent it at another machine that answers at the same address ([issue #362, a protocol 2 offer avoids the pin](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/362)).
 
 ```mermaid
