@@ -55,6 +55,8 @@ class TestHandshakeInitialization:
         """The negotiated legacy path must retain its strength policy."""
         proto = _make_protocol()
         proto.hm.password = "sat123"
+        proto.hm.reads_node_id_pin = False
+        proto.identity.get_pinned_noise_key.return_value = None
         message = HiveMessage(HiveMessageType.HANDSHAKE,
                               {"password": True})
 

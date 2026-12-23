@@ -550,6 +550,18 @@ class HiveMindSlaveProtocol:
             return pinned
         return self.identity.get_pinned_noise_key(self.node_id or "unknown")
 
+    def _forget_server_command(self) -> str:
+        """The command that removes the pin of this server."""
+        command = "hivemind-client"
+        if self.identity.app_name:
+            command += f" --app {self.identity.app_name}"
+        command += " forget-server"
+        if (getattr(self.hm, "config", None) is None
+                or not self.identity.get_pinned_noise_key(self._noise_pin_id)):
+            # the pin is under node_id, where a host and port cannot find it
+            command += f" --pinned-key {self._pinned_server_key()}"
+        return command
+
     def _emit(self, message: HiveMessage):
         """Send a protocol frame through the bound client.
 
@@ -691,13 +703,7 @@ class HiveMindSlaveProtocol:
         endpoint_pin = self.identity.get_pinned_noise_key(pin_id)
         pinned = self._pinned_server_key()
         if pinned and transport.remote_static_key != pinned:
-            repair = "hivemind-client"
-            if self.identity.app_name:
-                repair += f" --app {self.identity.app_name}"
-            repair += " forget-server"
-            if not endpoint_pin or getattr(self.hm, "config", None) is None:
-                # the pin is under node_id, where a host and port cannot find it
-                repair += f" --pinned-key {pinned}"
+            repair = self._forget_server_command()
             LOG.error(
                 f"server Noise static key CHANGED for {pin_id} — refusing "
                 "to connect. If you did not reinstall or replace the "
@@ -893,6 +899,24 @@ class HiveMindSlaveProtocol:
         # with
         self._legacy_start_handshake(self._server_handshake_payload, retry=True)
 
+    def _refuse_server_without_noise(self):
+        """Stop the client: only a Noise handshake can check the pinned key."""
+        if (not NOISE_SUPPORTED or not self.hm.password
+                or getattr(self.hm, "max_protocol_version", 2) < PROTOCOL_V3):
+            reason = (f"this client has a pinned key for {self._noise_pin_id}, "
+                      "but its settings prevent the protocol 3 handshake that "
+                      "checks the key. Set a password, and do not set "
+                      "max_protocol_version below 3")
+        else:
+            reason = (f"the server at {self._noise_pin_id} offers no handshake "
+                      "that can check its pinned key. Another machine may be "
+                      "answering at this address. Run "
+                      f"'{self._forget_server_command()}' only if this server "
+                      "now has a release without protocol 3")
+        LOG.error(f"refusing the legacy handshake: {reason}")
+        self._latch_refusal(reason)
+        self._close_connection()
+
     def _refuse_legacy_handshake(self, reason: str):
         """Log ``reason`` and close the connection.
 
@@ -902,6 +926,9 @@ class HiveMindSlaveProtocol:
         self._close_connection()
 
     def _legacy_start_handshake(self, server_payload: dict, retry: bool = False):
+        if self._pinned_server_key():
+            self._refuse_server_without_noise()
+            return
         if self.binarize:
             LOG.info("hivemind supports binarization protocol")
         else:
@@ -1006,6 +1033,10 @@ class HiveMindSlaveProtocol:
                 return
             self.receive_noise_handshake(message.payload)
             return
+        if self.noise_handshake is not None:
+            self._abort_noise("the server left the Noise handshake for the "
+                              "legacy handshake")
+            return
         # master is performing the handshake
         if "envelope" in message.payload:
             envelope = message.payload["envelope"]
@@ -1047,6 +1078,11 @@ class HiveMindSlaveProtocol:
             # legacy (v2) handshake below, unchanged
             if self._should_use_noise(self._server_handshake_payload):
                 self.start_noise_handshake(self._server_handshake_payload)
+                return
+
+            # before the password checks, which give another reason
+            if self._pinned_server_key():
+                self._refuse_server_without_noise()
                 return
 
             # Legacy v2 path, reached only against a pre-v3 server; the

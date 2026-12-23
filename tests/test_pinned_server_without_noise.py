@@ -44,8 +44,6 @@ all_offers = pytest.mark.parametrize("offer", OFFERS.values(), ids=OFFERS)
 all_clients = pytest.mark.parametrize("client_class", CLIENTS.values(), ids=CLIENTS)
 password_flag = pytest.mark.parametrize("password", [True, False],
                                         ids=["password", "no-password"])
-bypass = pytest.mark.xfail(strict=True, raises=AssertionError,
-                           reason="hivemind-websocket-client#362")
 
 
 def _frames(offer):
@@ -142,11 +140,20 @@ def _connect(client_class, identity, offer, pinned):
                           host=f"{server.scheme}://127.0.0.1", port=server.port)
     # the timed retry also sends a frame: do not wait 5 s for it
     client.wait_for_handshake = partial(client.wait_for_handshake, timeout=0.5)
+    connect = partial(client.connect, FakeBus(), site_id="s", handshake_max_retries=2)
+
+    async def connect_and_close():
+        try:
+            await asyncio.wait_for(connect(), 30)
+        finally:
+            await client.close()
+
     error = None
     try:
-        connecting = client.connect(FakeBus(), site_id="s", handshake_max_retries=2)
-        if asyncio.iscoroutine(connecting):
-            asyncio.run(asyncio.wait_for(connecting, 30))
+        if client_class is AsyncHiveMessageBusClient:
+            asyncio.run(connect_and_close())
+        else:
+            connect()
     except Exception as e:
         error = e
     finally:
@@ -158,7 +165,6 @@ def _connect(client_class, identity, offer, pinned):
     return server.received, error
 
 
-@bypass
 @all_clients
 @all_offers
 @password_flag
@@ -197,7 +203,6 @@ def _offer(proto, offer):
     proto.handle_handshake(HiveMessage(HiveMessageType.HANDSHAKE, offer))
 
 
-@bypass
 @all_offers
 @password_flag
 def test_the_timed_retry_sends_no_frame(offer, password, identity):
@@ -209,7 +214,6 @@ def test_the_timed_retry_sends_no_frame(offer, password, identity):
     proto.hm.close_connection.assert_called()
 
 
-@bypass
 def test_a_kk_only_offer_after_a_failed_kk_sends_no_legacy_frame(identity):
     identity.pin_noise_key("hive.example:5678", PIN)
     proto = _protocol(identity)
@@ -220,7 +224,6 @@ def test_a_kk_only_offer_after_a_failed_kk_sends_no_legacy_frame(identity):
     proto.hm.close_connection.assert_called()
 
 
-@bypass
 @pytest.mark.parametrize("pin_id", [NODE_ID, "unknown"])
 def test_an_old_pin_of_the_async_client_counts(identity, pin_id):
     identity.pin_noise_key(pin_id, PIN)
@@ -231,7 +234,6 @@ def test_an_old_pin_of_the_async_client_counts(identity, pin_id):
     proto._emit.assert_not_called()
 
 
-@bypass
 def test_an_offer_without_noise_ends_a_noise_handshake(identity):
     """No pin here: the first XXpsk2 handshake is in progress."""
     proto = _protocol(identity)
@@ -243,7 +245,6 @@ def test_an_offer_without_noise_ends_a_noise_handshake(identity):
     proto.hm.close_connection.assert_called_once()
 
 
-@bypass
 @pytest.mark.parametrize("client_class, pin_id", [
     (HiveMessageBusClient, "hive.example:5678"),
     (AsyncHiveMessageBusClient, "hive.example:5678"),
@@ -264,7 +265,6 @@ def test_the_command_in_the_refusal_removes_the_pin(tmp_path, monkeypatch,
     assert NodeIdentity(app_name="docs-sat").pinned_noise_keys == {}
 
 
-@bypass
 def test_the_refusal_names_a_client_setting_that_prevents_noise(identity):
     identity.pin_noise_key("hive.example:5678", PIN)
     proto = _protocol(identity, max_protocol_version=2)
