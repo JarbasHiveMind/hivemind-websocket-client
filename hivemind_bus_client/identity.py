@@ -368,7 +368,7 @@ class NodeIdentity:
         """Get the trusted keys mapping (alias → public key).
 
         Trusted keys are used to verify the identity of peers in
-        PROPAGATE, CASCADE, and INTERCOM message handling.  Only
+        PROPAGATE and INTERCOM message handling.  Only
         messages from peers whose public key is in this mapping will
         be accepted for bus injection.
 
