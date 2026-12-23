@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.7a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.7a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.6a1...1.3.7a1)
+
+**Merged pull requests:**
+
+- fix: require the password proof in the legacy handshake [\#372](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/372) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.6a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.6a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.5a1...1.3.6a1)
@@ -385,10 +393,6 @@
 ## [1.1.7a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.7a1) (2026-09-10)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.6a3...1.1.7a1)
-
-**Merged pull requests:**
-
-- fix: reconnect quietly after websocket heartbeat timeouts [\#243](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/243) ([goldyfruit](https://github.com/goldyfruit))
 
 ## [1.1.6a3](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.6a3) (2026-09-10)
 
