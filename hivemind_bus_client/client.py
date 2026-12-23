@@ -734,6 +734,8 @@ class HiveMessageBusClient(OVOSBusClient):
                 raise ConnectionRefusedError(
                     f"HiveMind refused this identity: {self._auth_rejected}"
                 )
+            if self.protocol.deriving_key:
+                continue  # a slow device is not a server without an answer
             if max_retries is not None and attempts >= max_retries:
                 raise RuntimeError("timed out waiting for handshake")
             attempts += 1

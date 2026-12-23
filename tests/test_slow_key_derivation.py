@@ -1,0 +1,266 @@
+"""A device that derives its key slowly connects, with the keepalive on."""
+import asyncio
+import json
+import threading
+import time
+from functools import partialmethod
+
+import pytest
+
+from hivemind_bus_client import noise, protocol
+from hivemind_bus_client.client import HiveMessageBusClient
+from hivemind_bus_client.protocol import HiveMindSlaveProtocol
+from tests.test_no_cleartext_before_handshake import (
+    KEY,
+    LIMIT,
+    PASSWORD,
+    _Async,
+    _Http,
+    _Sync,
+    _wait,
+    _WebsocketMaster,
+    start,  # noqa: F401 - a fixture
+)
+
+PING = {"ping_interval": 0.4, "ping_timeout": 0.3}
+SLOW = 2.0  # seconds, more than the keepalive allows
+NODE_ID = "stalling-master"
+
+every_client = pytest.mark.parametrize("driver_class", [_Sync, _Async, _Http])
+
+
+class _Derivation:
+    """Counts the derivations. Each one waits for ``ready``."""
+
+    def __init__(self, monkeypatch):
+        self.calls = 0
+        self.ready = threading.Event()
+        self.real = noise.derive_psk
+        monkeypatch.setattr(noise, "derive_psk", self)
+
+    def __call__(self, password, node_id=None):
+        self.calls += 1
+        assert self.ready.wait(LIMIT)
+        return self.real(password, node_id=node_id)
+
+
+@pytest.fixture
+def derivation(monkeypatch):
+    noise._derived_psks.clear()
+    derivation = _Derivation(monkeypatch)
+    yield derivation
+    derivation.ready.set()
+    noise._derived_psks.clear()
+
+
+def _has_session(driver, master):
+    _wait(driver.client.handshake_event.is_set, "the session")
+    _wait(lambda: master.connections[-1].types() == ["hello"], "the encrypted HELLO")
+
+
+def _assert_no_failed_handshake(master):
+    """Only the last connection carried a handshake, and only its own."""
+    assert [len(c.wire) for c in master.connections[:-1]] == [0] * (len(master.connections) - 1)
+    assert len(master.connections[-1].wire) == 3  # messages 1 and 3, the HELLO
+
+
+@every_client
+def test_the_first_connection_gets_a_session(start, driver_class, derivation, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(_WebsocketMaster, "keepalive", PING)
+    cls = driver_class.client_class
+    monkeypatch.setattr(cls, "wait_for_handshake",
+                        partialmethod(cls.wait_for_handshake, timeout=0.1))
+    master, driver = start(driver_class)
+    master.answering = True
+    driver.client.websocket_ping_interval = PING["ping_interval"]
+    driver.client.websocket_ping_timeout = PING["ping_timeout"]
+    threading.Timer(SLOW, derivation.ready.set).start()
+
+    began = time.monotonic()
+    result = driver.client.connect(site_id="s", handshake_max_retries=9)
+    if asyncio.iscoroutine(result):
+        driver._run(result).result(LIMIT)
+
+    assert time.monotonic() - began >= SLOW
+    _has_session(driver, master)
+    assert len(master.connections) == 1
+    _assert_no_failed_handshake(master)
+    assert derivation.calls == 1
+
+
+@every_client
+def test_the_next_connection_uses_the_key_of_a_closed_one(start, driver_class, derivation):  # noqa: F811
+    master, driver = start(driver_class)
+    master.answering = True
+    driver.connect()
+    _wait(lambda: derivation.calls, "the derivation")
+
+    driver.reconnect(master)
+    _wait(lambda: len(master.connections) == 2, "the second connection")
+    _wait(lambda: driver.client.protocol.deriving_key, "the second offer")
+    derivation.ready.set()
+
+    _has_session(driver, master)
+    _assert_no_failed_handshake(master)
+    assert derivation.calls == 1
+
+
+@pytest.mark.parametrize("driver_class", [_Sync, _Async])
+@pytest.mark.parametrize("sending", [False, True], ids=["deriving", "sending"])
+def test_message_1_never_goes_to_another_connection(
+        start, driver_class, sending, derivation, monkeypatch):  # noqa: F811
+    """The connection closes while the client derives, or as it sends."""
+    master, driver = start(driver_class)
+    master.answering = True
+    client = driver.client
+    client._EMIT_NOT_CONNECTED_GRACE = LIMIT  # emit() waits for a connection
+    drops = []
+
+    def drop():
+        drops.append(1)
+        job = client.protocol._key_job
+        client.retry = 0.1
+        # it waits for the client, which can wait for this thread
+        threading.Thread(target=master.drop, daemon=True).start()
+        if sending:  # the worker waits for the lock of the sender
+            _wait(lambda: not client.connected_event.is_set(), "the close")
+        else:
+            _wait(lambda: client.protocol._key_job is not job, "the close")
+
+    if sending:
+        real = HiveMindSlaveProtocol._emit
+
+        def emit(slave, message):
+            if drops:
+                return real(slave, message)
+            if driver_class is _Async:
+                # the close arrives before the event loop runs the send
+                sent = real(slave, message)
+                client.connected_event.clear()
+                drops.append(1)
+                slave.connection_closed()
+                asyncio.ensure_future(client.connect(site_id="s"))
+                return sent
+            drop()
+            client._EMIT_NOT_CONNECTED_GRACE = 2
+            return real(slave, message)
+        monkeypatch.setattr(HiveMindSlaveProtocol, "_emit", emit)
+
+    driver.connect()
+    _wait(lambda: derivation.calls, "the derivation")
+    if not sending:
+        drop()
+    derivation.ready.set()
+    _wait(lambda: noise.derived_psk(PASSWORD, NODE_ID), "the key")
+    if driver_class is _Async and not sending:
+        time.sleep(0.2)
+        driver.connect()
+
+    _wait(lambda: len(master.connections) == 2, "the second connection")
+    _has_session(driver, master)
+    _assert_no_failed_handshake(master)
+    assert derivation.calls == 1
+
+
+@every_client
+def test_a_repeated_offer_starts_one_handshake(start, driver_class, derivation):  # noqa: F811
+    master, driver = start(driver_class)
+    driver.connect()
+    _wait(lambda: derivation.calls, "the derivation")
+    connection = master.connections[0]
+    connection.send(json.dumps({"msg_type": "shake", "payload": connection.offer}))
+    connection.send(json.dumps({"msg_type": "shake", "payload": {
+        "max_protocol_version": 2, "password": True}}))
+    driver.client.protocol.start_handshake()  # what wait_for_handshake does
+    time.sleep(1.5)  # the HTTP client polls each second
+    derivation.ready.set()
+
+    master.wait_for_message_1()
+    master.answer()
+    _has_session(driver, master)
+    assert derivation.calls == 1
+    _assert_no_failed_handshake(master)
+
+
+@pytest.mark.parametrize("driver_class", [_Sync, _Async])
+def test_a_closed_client_starts_no_handshake(start, driver_class, derivation):  # noqa: F811
+    master, driver = start(driver_class)
+    driver.connect()
+    _wait(lambda: derivation.calls, "the derivation")
+    driver.close()
+    assert not driver.client.protocol.deriving_key
+    derivation.ready.set()
+    _wait(lambda: noise.derived_psk(PASSWORD, NODE_ID), "the key")
+    time.sleep(0.2)
+    assert driver.client.protocol.noise_handshake is None
+    assert master.connections[0].wire == []
+    if driver_class is _Async:  # the fixture closes it again
+        threading.Thread(target=driver.loop.run_forever, daemon=True).start()
+
+
+def test_a_failed_derivation_is_tried_again(start, derivation):  # noqa: F811
+    master, driver = start(_Sync)
+    master.answering = True
+    real, failures = derivation.real, []
+
+    def fail_once(password, node_id=None):
+        if not failures:
+            failures.append(1)
+            driver.client.retry = 0.1
+            raise MemoryError
+        return real(password, node_id=node_id)
+
+    derivation.real = fail_once
+    derivation.ready.set()
+    driver.connect()
+    _wait(lambda: len(master.connections) == 2, "the second connection")
+    _has_session(driver, master)
+    assert master.connections[0].wire == []
+
+
+def test_an_error_after_the_derivation_is_tried_again(start, derivation, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(HiveMessageBusClient, "wait_for_handshake", partialmethod(
+        HiveMessageBusClient.wait_for_handshake, timeout=0.1))
+    master, driver = start(_Sync)
+    master.answering = True
+    derivation.ready.set()
+    real, failures = protocol.start_noise_handshake, []
+
+    def fail_once(*args, **kwargs):
+        if not failures:
+            failures.append(1)
+            raise ValueError
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(protocol, "start_noise_handshake", fail_once)
+    driver.connect()
+    _has_session(driver, master)
+    _assert_no_failed_handshake(master)
+
+
+@pytest.mark.parametrize("stored", [True, False])
+def test_only_the_key_of_the_stored_password_is_on_disk(start, derivation, stored):  # noqa: F811
+    master, driver = start(_Sync)
+    master.answering = True
+    derivation.ready.set()
+    identity = driver.client.identity
+    if stored:
+        identity.password = PASSWORD
+        identity.save()
+    else:
+        noise.save_cached_psk(identity.noise_key, NODE_ID, bytes(32), KEY)
+    driver.connect()
+    _has_session(driver, master)
+
+    on_disk = noise.load_cached_psk(identity.noise_key, NODE_ID, KEY)
+    assert on_disk == (derivation.real(PASSWORD, node_id=NODE_ID) if stored else None)
+
+
+def test_the_keys_in_memory_are_bounded(derivation, monkeypatch):
+    derivation.ready.set()
+    derivation.real = lambda password, node_id: node_id
+    for n in range(noise._MAX_CACHE_ENTRIES + 3):
+        noise.derive_psk_once(PASSWORD, f"node-{n}")
+    noise.derive_psk_once(PASSWORD, "x" * (noise._MAX_NODE_ID_LENGTH + 1))
+    assert [node_id for _, node_id in noise._derived_psks] == [
+        f"node-{n}" for n in range(3, noise._MAX_CACHE_ENTRIES + 3)]

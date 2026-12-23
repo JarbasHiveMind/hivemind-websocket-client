@@ -144,5 +144,14 @@ unnamed-node_noise_psks.json
 - When the hub rejects a cached key, the client removes that entry. The next attempt derives from the current password.
 - `set-identity --password` with a changed password deletes the whole file. Without this step, the first connection to each hub fails once before the client removes the stale entry.
 
+### A slow device
+
+The client derives the key on a separate thread, so it answers keepalive pings during the derivation. A device can need more than one minute for the key and still connect with the default keepalive.
+
+- The salt comes from the `node_id` in the server HELLO, so the first derivation starts after the connection opens.
+- The process keeps the derived key in memory. When the connection closes during the derivation, the next connection uses the same key.
+- A handshake message goes only to the connection that it was made for.
+- `handshake_max_retries` does not count the time of the derivation.
+
 ---
 [← Wire format](wire-format.md) · [Home](index.md) · [HTTP client →](polling-client.md)

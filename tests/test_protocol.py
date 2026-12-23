@@ -106,7 +106,7 @@ class TestHandshakeAfterNoiseEstablished:
         message = HiveMessage(HiveMessageType.HANDSHAKE,
                               {"noise": {"patterns": ["XXpsk2"]}})
 
-        with patch.object(proto, "start_noise_handshake") as start:
+        with patch.object(proto, "_begin_noise_handshake") as start:
             with patch.object(proto, "receive_noise_handshake") as receive:
                 with patch.object(proto, "_emit") as emit:
                     proto.handle_handshake(message)
@@ -120,7 +120,7 @@ class TestHandshakeAfterNoiseEstablished:
         proto._noise_established = True
         proto.noise_handshake = None
 
-        with patch.object(proto, "start_noise_handshake") as start:
+        with patch.object(proto, "_begin_noise_handshake") as start:
             with patch.object(proto, "_legacy_start_handshake") as legacy:
                 with patch.object(proto, "_emit") as emit:
                     proto.start_handshake()

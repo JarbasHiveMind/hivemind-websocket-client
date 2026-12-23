@@ -490,6 +490,8 @@ class AsyncHiveMessageBusClient:
                 )
             if self.handshake_event.is_set():
                 return
+            if self.protocol.deriving_key:
+                continue  # a slow device is not a server without an answer
             if max_retries is not None and attempts >= max_retries:
                 raise RuntimeError("timed out waiting for handshake")
             attempts += 1
@@ -588,6 +590,9 @@ class AsyncHiveMessageBusClient:
             self.crypto_key = None
             self.noise_transport = None
             self.connected_event.clear()
+        finally:
+            if self.protocol is not None:
+                self.protocol.connection_closed()
 
     def on_message(self, message):
         """Decode + dispatch a single WS frame. Mirrors the sync client."""

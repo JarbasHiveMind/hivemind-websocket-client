@@ -123,6 +123,8 @@ class HiveMindHTTPClient(threading.Thread):
                 # on a reset protocol would only report "not connected"
                 raise ConnectionRefusedError(
                     "HiveMind closed the session during the handshake")
+            if self.protocol.deriving_key:
+                continue  # a slow device is not a server without an answer
             if attempts >= max_retries:
                 raise ConnectionRefusedError(
                     "timed out waiting for HiveMind handshake")
@@ -681,6 +683,8 @@ class HiveMindHTTPClient(threading.Thread):
             if self._site_id is not None:
                 self.protocol.site_id = self._site_id
 
+        # emit() can take this lock too, so one lock serves both
+        self.protocol.connection_lock = self._session_lock()
         if previous is not None and previous is not self.protocol:
             previous.unbind()
         LOG.info("Connecting to Hivemind")

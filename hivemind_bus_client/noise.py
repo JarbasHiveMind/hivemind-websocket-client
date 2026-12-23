@@ -656,3 +656,31 @@ def start_noise_handshake(initiator: bool,
         raise NoiseHandshakeFailed(f"failed to initialize {name}: {e}") from e
 
 
+#: The keys that this process derived, oldest first, by password and node id.
+#: The password is part of the name, so a stored key is never stale.
+_derived_psks: Dict[Tuple[Union[str, bytes], str], bytes] = {}
+#: One derivation at a time: each one takes 64 MiB, and a second caller for
+#: the same key waits for the first one and does not derive.
+_derive_lock = threading.Lock()
+
+
+def derived_psk(password: Union[str, bytes], node_id: str) -> Optional[bytes]:
+    """The PSK for ``node_id`` when this process derived it, else None."""
+    return _derived_psks.get((password, node_id))
+
+
+def derive_psk_once(password: Union[str, bytes], node_id: str) -> bytes:
+    """Derive the PSK for ``node_id`` and keep it in memory for this process.
+
+    This can take minutes on a small board. Do not call it on the thread that
+    reads the socket: a client that answers no ping loses its connection.
+    """
+    with _derive_lock:
+        psk = derived_psk(password, node_id)
+        if psk is None:
+            psk = derive_psk(password, node_id=node_id)
+            if _cacheable_node_id(node_id):
+                while len(_derived_psks) >= _MAX_CACHE_ENTRIES:
+                    del _derived_psks[next(iter(_derived_psks))]
+                _derived_psks[(password, node_id)] = psk
+    return psk

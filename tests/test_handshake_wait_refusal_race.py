@@ -24,7 +24,7 @@ def _refused_mid_retry(client, reason):
 
 def test_a_refusal_during_the_retry_is_reported_as_the_refusal():
     client = _make_client()
-    client.protocol = MagicMock()
+    client.protocol = MagicMock(deriving_key=False)
     client.protocol.start_handshake.side_effect = _refused_mid_retry(
         client, "the server Noise static key does not match the pinned key. "
                 "Run 'hivemind-client forget-server'")
@@ -37,7 +37,7 @@ def test_a_refusal_during_the_retry_is_reported_as_the_refusal():
 
 def test_a_plain_drop_during_the_retry_keeps_waiting():
     client = _make_client()
-    client.protocol = MagicMock()
+    client.protocol = MagicMock(deriving_key=False)
     calls = []
 
     def dropped():
