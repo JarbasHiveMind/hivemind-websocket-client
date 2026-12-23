@@ -5,6 +5,7 @@ client pins the server Noise key there, and the async client must do the
 same. A pin that an older async client stored under the server node id must
 still guard the connection. No handshake removes a pin.
 """
+import re
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -17,7 +18,7 @@ from hivemind_bus_client.client import HiveMessageBusClient
 from hivemind_bus_client.identity import NodeIdentity
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
 from hivemind_bus_client.protocol import HiveMindSlaveProtocol
-from hivemind_bus_client.scripts import forget_server
+from hivemind_bus_client.scripts import forget_server, hmclient_cmds
 
 # hivemind-core sends its public key as the node id in HELLO
 SERVER_NODE_ID = ("-----BEGIN PUBLIC KEY-----\n"
@@ -40,7 +41,8 @@ def identity(tmp_path):
     return identity
 
 
-def _protocol(identity, client_class=AsyncHiveMessageBusClient) -> HiveMindSlaveProtocol:
+def _protocol(identity, client_class=AsyncHiveMessageBusClient,
+              node_id=SERVER_NODE_ID) -> HiveMindSlaveProtocol:
     client = client_class(identity=identity)
     proto = HiveMindSlaveProtocol(client, identity=identity, site_id="s")
     # the RSA handshake reads a key file that this identity has no need for
@@ -49,7 +51,7 @@ def _protocol(identity, client_class=AsyncHiveMessageBusClient) -> HiveMindSlave
     proto._emit = MagicMock()
     proto.handle_hello(HiveMessage(HiveMessageType.HELLO,
                                    {"pubkey": SERVER_NODE_ID,
-                                    "node_id": SERVER_NODE_ID}))
+                                    "node_id": node_id}))
     return proto
 
 
@@ -94,6 +96,28 @@ def test_a_pin_under_the_node_id_still_guards_the_server(identity):
     assert proto.hm.noise_transport is None, "a changed server key was accepted"
     assert PIN_ID in proto.hm._auth_rejected
     assert identity.pinned_noise_keys == {SERVER_NODE_ID: SERVER_STATIC_KEY}
+
+
+def test_a_pin_under_unknown_still_guards_a_server_with_no_node_id(identity):
+    """Older async clients pinned under "unknown" when HELLO had no node_id."""
+    identity.pin_noise_key("unknown", SERVER_STATIC_KEY)
+
+    proto = _protocol(identity, node_id="")
+    _complete_noise(proto, "cd" * 32)
+
+    assert proto.hm.noise_transport is None, "a changed server key was accepted"
+    assert identity.pinned_noise_keys == {"unknown": SERVER_STATIC_KEY}
+
+
+def test_a_pin_under_unknown_does_not_guard_a_server_with_a_node_id(identity):
+    identity.pin_noise_key("unknown", "cd" * 32)
+
+    proto = _protocol(identity)
+    _complete_noise(proto, SERVER_STATIC_KEY)
+
+    assert proto.hm.noise_transport is not None
+    assert identity.pinned_noise_keys == {"unknown": "cd" * 32,
+                                          PIN_ID: SERVER_STATIC_KEY}
 
 
 def test_a_matching_noise_key_copies_the_node_id_pin_after_the_handshake(identity):
@@ -216,6 +240,24 @@ def test_the_refusal_names_the_command_that_removes_the_pin(identity):
     _complete_noise(proto, "cd" * 32)
     assert "'hivemind-client forget-server'" in proto.hm._auth_rejected
     assert "Another machine may be answering" in proto.hm._auth_rejected
+
+
+@pytest.mark.parametrize("pin_id", [PIN_ID, SERVER_NODE_ID], ids=["host_port", "node_id"])
+def test_the_command_in_the_refusal_removes_the_pin_of_an_app(tmp_path, monkeypatch, pin_id):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    identity = NodeIdentity(app_name="docs-sat")
+    identity.access_key = "sat-key"
+    identity.password = "pinned-horse-battery-staple-92"
+    identity.default_master = "ws://hive.example"
+    identity.default_port = 5678
+    identity.pin_noise_key(pin_id, SERVER_STATIC_KEY)
+    proto = _protocol(identity)
+    _complete_noise(proto, "cd" * 32)
+
+    command = re.search(r"'hivemind-client (.+?)'", proto.hm._auth_rejected).group(1)
+    CliRunner().invoke(hmclient_cmds, command.split())
+
+    assert NodeIdentity(app_name="docs-sat").pinned_noise_keys == {}, command
 
 
 def test_a_wss_master_pins_under_the_bare_host(identity):

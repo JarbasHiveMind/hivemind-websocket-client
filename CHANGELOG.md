@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.15a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.15a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.14a1...1.3.15a1)
+
+**Closed issues:**
+
+- docs/security.md does not say that a new server address is a new first contact [\#359](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/359)
+- the forget-server command in a pinned-key refusal omits --app and removes nothing [\#356](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/356)
+- async client ignores a legacy pin under "unknown" and accepts a changed server key [\#355](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/355)
+- test\_pins\_of\_two\_clients fails at random: the helper does not wait for the HTTP client to stop [\#354](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/354)
+
+**Merged pull requests:**
+
+- fix: read a legacy unknown pin and name the app in the forget-server command [\#363](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/363) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.14a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.14a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.13a1...1.3.14a1)
@@ -366,33 +381,17 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.18a1...1.1.19a1)
 
-**Merged pull requests:**
-
-- fix: stop after a pinned-key refusal and drop the false KKpsk0 warning at close [\#272](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/272) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.1.18a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.18a1) (2026-09-17)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.17a1...1.1.18a1)
-
-**Merged pull requests:**
-
-- fix: stop the worker on close\(\) and retry a hub that sends nothing [\#271](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/271) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.1.17a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.17a1) (2026-09-17)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.16a1...1.1.17a1)
 
-**Merged pull requests:**
-
-- fix: test the parsed frame for the ciphertext key [\#268](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/268) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.1.16a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.16a1) (2026-09-17)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.15a1...1.1.16a1)
-
-**Merged pull requests:**
-
-- fix: refuse a password envelope that fails verification by name [\#267](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/267) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.1.15a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.15a1) (2026-09-16)
 

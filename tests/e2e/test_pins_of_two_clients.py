@@ -141,6 +141,10 @@ def _connect_http(identity, server):
         # same key, so the server ends the session of that client
         client.disconnect()
         client.shutdown()
+        # The poll thread sends /disconnect after shutdown() returns. A late
+        # one ends the session of the next client with this access key (#353).
+        client.join(20)
+        assert not client.is_alive(), "the HTTP client did not stop"
 
 
 def _forget_server(identity, *args):
