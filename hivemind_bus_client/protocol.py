@@ -1003,6 +1003,12 @@ class HiveMindSlaveProtocol:
             return
         # master is performing the handshake
         if "envelope" in message.payload:
+            if self._server_handshake_payload is None:
+                # The HTTP server queues messages for each access key, so this
+                # can be the answer to a client that stopped. It sets no key.
+                LOG.warning("ignoring a handshake envelope that arrived before "
+                            "the offer of this connection")
+                return
             envelope = message.payload["envelope"]
             self.hm.json_encoding = message.payload.get("encoding") or SupportedEncodings.JSON_HEX
             self.hm.cipher = message.payload.get("cipher") or SupportedCiphers.AES_GCM

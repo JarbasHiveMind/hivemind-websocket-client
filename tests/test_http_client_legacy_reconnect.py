@@ -71,8 +71,6 @@ def test_a_second_connect_answers_the_offer_after_an_unfinished_handshake(client
     _assert_the_handshake_completes(client)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#393")
 def test_an_envelope_for_an_earlier_client_does_not_end_the_connection(client):
     client.connect(FakeBus())
     # the queue of the server: the answer to the earlier client is first
