@@ -148,6 +148,20 @@ def _session_was_established(socket) -> bool:
     return getattr(socket, _SESSION_ESTABLISHED_ATTR, False) is True
 
 
+class _ClientEmitter(EventEmitter):
+    """Keeps the connection when a listener emits before the handshake.
+
+    The listeners of the protocol run on the same emitter, so every other
+    exception still ends the connection.
+    """
+
+    def _emit_run(self, f, args, kwargs):
+        try:
+            super()._emit_run(f, args, kwargs)
+        except HandshakeNotComplete:
+            LOG.exception(f"the listener {f} emitted before the handshake")
+
+
 class HiveMessageBusClient(OVOSBusClient):
     # emit() grace window (seconds) for the "connection not currently open"
     # case. Kept short and non-configurable on purpose: it only exists to let
@@ -242,7 +256,7 @@ class HiveMessageBusClient(OVOSBusClient):
         use_ssl = self._host.startswith("wss://")
         host = self._host.replace("ws://", "").replace("wss://", "").strip()
         super().__init__(host=host, port=self._port, ssl=use_ssl,
-                         emitter=EventEmitter(), session=sess)
+                         emitter=_ClientEmitter(), session=sess)
 
     def _init_worker_lifecycle(self) -> None:
         """Initialize reconnect-worker ownership state."""

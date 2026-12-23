@@ -32,6 +32,7 @@ from hivemind_bus_client.noise import (
     noise_protocol_name,
     start_noise_handshake,
 )
+from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 from hivemind_bus_client.serialization import decode_bitstring
 
 KEY = "no-cleartext-key"
@@ -439,6 +440,57 @@ def test_an_emit_on_the_receive_thread_does_not_wait(start, driver_class):
     _wait(driver.client.handshake_event.is_set, "the handshake")
     assert HiveMessageType.BUS not in master.connections[0].cleartext
     assert isinstance(errors[0], exceptions.HandshakeNotComplete)
+
+
+@pytest.mark.parametrize("event", ["message", HiveMessageType.HELLO,
+                                   HiveMessageType.HANDSHAKE])
+def test_a_listener_that_emits_too_early_does_not_end_the_connection(start, event):
+    master, driver = start(_Sync)
+    calls = []
+
+    def listener(_):
+        if not driver.client.handshake_event.is_set():
+            calls.append(event)
+            driver.client.emit(_utterance())
+
+    driver.client.emitter.on(event, listener)  # before the protocol's own
+    driver.client.retry = 0.1
+    master.answer()
+    driver.connect()
+
+    _wait(lambda: driver.client.handshake_event.is_set()
+          or len(master.connections) > 1, "the handshake")
+    assert calls
+    assert len(master.connections) == 1
+    driver.emit(_utterance())
+    _wait(lambda: HiveMessageType.BUS in master.connections[0].types(),
+          "the utterance")
+
+
+def test_a_protocol_error_still_ends_the_connection(start):
+    master, driver = start(_Sync)
+    driver.client.retry = 0.1
+
+    def listener(_):
+        raise ValueError("no")
+
+    driver.on_hello(listener)
+    driver.connect()
+    _wait(lambda: len(master.connections) > 1, "the next connection")
+
+
+def test_a_second_connect_with_the_same_protocol_gets_a_session(start):
+    master, driver = start(_Async)
+    protocol = HiveMindSlaveProtocol(driver.client)
+    master.answer()
+    for number in (1, 2):
+        driver._run(driver.client.connect(
+            site_id="s", protocol=protocol,
+            handshake_max_retries=LIMIT)).result(LIMIT)
+        driver.emit(_utterance())
+        connection = master.connections[number - 1]
+        _wait(lambda: HiveMessageType.BUS in connection.types(), "the utterance")
+        assert set(connection.cleartext) == {HiveMessageType.HANDSHAKE}
 
 
 def test_an_open_callback_that_emits_does_not_end_the_connection(start):
