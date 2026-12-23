@@ -20,6 +20,7 @@ from hivemind_bus_client.encryption import SupportedEncodings, SupportedCiphers,
 from hivemind_bus_client.hive_map import FloodIdCache, HiveMapper
 from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
+from hivemind_bus_client.util import check_password
 from hivemind_bus_client.noise import (NOISE_PATTERN_KK, NOISE_SUPPORTED, PROTOCOL_V3,
                                        NoiseTransport, NoiseHandshakeFailed,
                                        build_prologue, canonical_json,
@@ -993,6 +994,7 @@ class HiveMindSlaveProtocol:
                     LOG.error("ignoring a second offer: the handshake of this "
                               "connection already started")
                     return
+                check_password(self.hm.password)
                 try:
                     self.pswd_handshake = PasswordHandShake(
                         self.hm.password, min_bits=_pw_min_bits())
