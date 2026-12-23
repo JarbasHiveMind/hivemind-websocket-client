@@ -375,13 +375,14 @@ def test_a_failed_derivation_is_tried_again(start, derivation):  # noqa: F811
     assert master.connections[0].wire == []
 
 
-def test_an_error_after_the_derivation_is_tried_again(start, derivation, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("name", ["forget_cached_psk", "start_noise_handshake"])
+def test_an_error_after_the_derivation_is_tried_again(start, derivation, monkeypatch, name):  # noqa: F811
     monkeypatch.setattr(HiveMessageBusClient, "wait_for_handshake", partialmethod(
         HiveMessageBusClient.wait_for_handshake, timeout=0.1))
     master, driver = start(_Sync)
     master.answering = True
     derivation.ready.set()
-    real, failures = protocol.start_noise_handshake, []
+    real, failures = getattr(protocol, name), []
 
     def fail_once(*args, **kwargs):
         if not failures:
@@ -389,7 +390,7 @@ def test_an_error_after_the_derivation_is_tried_again(start, derivation, monkeyp
             raise ValueError
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(protocol, "start_noise_handshake", fail_once)
+    monkeypatch.setattr(protocol, name, fail_once)
     driver.connect()
     _has_session(driver, master)
     _assert_no_failed_handshake(master)

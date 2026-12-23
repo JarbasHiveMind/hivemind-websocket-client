@@ -656,11 +656,17 @@ class HiveMindSlaveProtocol:
                 if psk is None:
                     self._abort_noise("failed to derive the Noise key")
                     return
-                if is_stored:
-                    save_cached_psk(*cache_entry, psk, self.hm.key)
-                else:
-                    forget_cached_psk(*cache_entry, self.hm.key)
-                self.start_noise_handshake(server_payload, psk, from_cache)
+                try:
+                    if is_stored:
+                        save_cached_psk(*cache_entry, psk, self.hm.key)
+                    else:
+                        forget_cached_psk(*cache_entry, self.hm.key)
+                    self.start_noise_handshake(server_payload, psk, from_cache)
+                finally:
+                    # after an error, a retry starts again: while the name
+                    # stays, wait_for_handshake counts no attempt
+                    if self._key_job is job:
+                        self._key_job = None
 
         psk = derived_psk(password, node_id)
         from_cache = False
