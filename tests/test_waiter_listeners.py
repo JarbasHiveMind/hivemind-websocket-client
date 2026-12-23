@@ -51,17 +51,41 @@ def _listeners(client):
             if emitter.listeners(event)}
 
 
+def _fail_to_send(client, error, monkeypatch):
+    if isinstance(client, HiveMessageBusClient):
+        def emit(message):
+            raise error
+    else:
+        async def emit(message):
+            raise error
+    monkeypatch.setattr(client, "emit", emit)
+
+
+def _cancellation(client):
+    """What stops a send from outside. It is not an ``Exception``."""
+    return (KeyboardInterrupt if isinstance(client, HiveMessageBusClient)
+            else asyncio.CancelledError)
+
+
 async def _call(function, client):
     result = function(client)
     return await result if inspect.isawaitable(result) else result
 
 
+@pytest.mark.parametrize("error", [HandshakeNotComplete, asyncio.TimeoutError])
+@pytest.mark.parametrize("request_", REQUESTS.values(), ids=REQUESTS)
+async def test_the_error_of_the_send_reaches_the_caller(client, request_, error, monkeypatch):
+    _fail_to_send(client, error, monkeypatch)
+    before = _listeners(client)
+    with pytest.raises(error):
+        await _call(request_, client)
+    assert _listeners(client) == before
+
+
 @pytest.mark.parametrize("request_", REQUESTS.values(), ids=REQUESTS)
 async def test_a_request_that_is_not_sent(client, request_, monkeypatch):
     if isinstance(client, AsyncFakeHiveMessageBus):
-        async def emit(message):
-            raise HandshakeNotComplete("not sent")
-        monkeypatch.setattr(client, "emit", emit)
+        _fail_to_send(client, HandshakeNotComplete, monkeypatch)
     before = _listeners(client)
     for _ in range(2):
         with pytest.raises(HandshakeNotComplete):
@@ -71,23 +95,21 @@ async def test_a_request_that_is_not_sent(client, request_, monkeypatch):
 
 @pytest.mark.parametrize(
     "client", [HiveMessageBusClient, AsyncHiveMessageBusClient], indirect=True)
-async def test_a_payload_request_that_is_not_sent(client):
+@pytest.mark.parametrize("cancelled", [False, True], ids=["refused", "cancelled"])
+async def test_a_payload_request_that_is_not_sent(client, cancelled, monkeypatch):
+    error = HandshakeNotComplete
+    if cancelled:
+        error = _cancellation(client)
+        _fail_to_send(client, error, monkeypatch)
     before = _listeners(client)
-    with pytest.raises(HandshakeNotComplete):
+    with pytest.raises(error):
         await _call(lambda c: c.wait_for_payload_response(ASK, "answer"), client)
     assert _listeners(client) == before
 
 
 async def test_a_request_that_is_cancelled_while_it_is_sent(client, monkeypatch):
-    if isinstance(client, HiveMessageBusClient):
-        def emit(message):
-            raise KeyboardInterrupt
-        error = KeyboardInterrupt
-    else:
-        async def emit(message):
-            raise asyncio.CancelledError
-        error = asyncio.CancelledError
-    monkeypatch.setattr(client, "emit", emit)
+    error = _cancellation(client)
+    _fail_to_send(client, error, monkeypatch)
     before = _listeners(client)
     with pytest.raises(error):
         await _call(REQUESTS["response-bus"], client)

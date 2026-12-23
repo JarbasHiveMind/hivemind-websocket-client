@@ -295,9 +295,10 @@ class AsyncFakeHiveMessageBus:
         self.emitter.on(event, _rcv)
         try:
             await self.emit(message)
-            await asyncio.wait_for(evt.wait(), timeout=timeout)
-        except asyncio.TimeoutError:
-            pass
+            try:
+                await asyncio.wait_for(evt.wait(), timeout=timeout)
+            except asyncio.TimeoutError:
+                pass
         finally:
             self.emitter.remove_listener(event, _rcv)
         return captured["msg"]
