@@ -21,7 +21,7 @@ OFFER = {"msg_type": "shake", "payload": {
 
 @pytest.fixture
 def client(tmp_path):
-    """A client whose frames the test delivers, with the envelopes that it sent."""
+    """A client whose frames the test delivers, with the requests and envelopes that it sent."""
     identity = NodeIdentity(identity_file=JsonStorage(
         str(tmp_path / "_identity.json"), disable_lock=True))
     identity.private_key = str(tmp_path / "key.pem")
@@ -31,8 +31,10 @@ def client(tmp_path):
                                     host="http://127.0.0.1", identity=identity)
     client.wait_for_handshake = MagicMock()
     client.envelopes = []
+    client.requests = []
 
     def post(url, data=None, **_):
+        client.requests.append(urlparse(url).path)
         if urlparse(url).path == "/send_message":
             frame = json.loads(data["message"])
             if "envelope" in frame.get("payload", {}):
@@ -80,3 +82,14 @@ def test_an_envelope_for_an_earlier_client_does_not_end_the_connection(client):
     assert client.connected.is_set()
     _receive(client, HELLO, OFFER)
     _assert_the_handshake_completes(client)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="hivemind-websocket-client#396")
+def test_a_connect_that_times_out_ends_the_session_on_the_server(client):
+    del client.wait_for_handshake
+    with patch.object(client.handshake_event, "wait"), \
+            pytest.raises(ConnectionRefusedError, match="timed out"):
+        client.connect(FakeBus(), handshake_max_retries=0)  # no frame arrives
+    assert client.requests[-1] == "/disconnect"
+    assert not client.connected.is_set()
