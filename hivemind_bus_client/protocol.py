@@ -314,10 +314,10 @@ class HiveMindSlaveProtocol:
     # True from a failed KKpsk0 until the next connection opens. The client
     # reads it when the close arrives, which can be after the state reset.
     _kk_failure_close_pending: bool = field(default=False, repr=False)
-    # True while the handlers of bind() are on the client
-    _handlers_on_client: bool = field(default=False, repr=False)
     _server_hello_payload: Optional[dict] = field(default=None, repr=False)
     _server_handshake_payload: Optional[dict] = field(default=None, repr=False)
+    # True while the handlers of bind() are on the client
+    _handlers_on_client: bool = field(default=False, repr=False)
 
     def bind_flood_cache(self, cache: FloodIdCache) -> None:
         """Share this node's PING flood dedup store with a co-located listener.
