@@ -84,6 +84,14 @@ class TestHivePayloadWaiter(unittest.TestCase):
         self.assertIsNone(waiter.received_msg)
 
 
+class _OpenSession:
+    """A session that leaves each frame readable, so a test can check it."""
+
+    @staticmethod
+    def send_message(data, send, **_):
+        send(data)
+
+
 def _make_client(**kwargs):
     """Create HiveMessageBusClient without actually connecting or starting threads."""
     from ovos_utils.fakebus import FakeBus
@@ -922,7 +930,7 @@ class TestEmitFraming(unittest.TestCase):
 
     def _client_with_binarize(self):
         client = _make_client()
-        client.crypto_key = None
+        client.noise_transport = _OpenSession()
         client.protocol = MagicMock(binarize=True)
         client.binarize = True
         client.connected_event.set()
@@ -1004,7 +1012,7 @@ class TestEmitNotConnected(unittest.TestCase):
     def _client_with_binarize(self):
         client = _make_client()
         client.started_running = True
-        client.crypto_key = None
+        client.noise_transport = _OpenSession()
         client.protocol = MagicMock(binarize=True)
         client.binarize = True
         client.handshake_event.set()
@@ -1039,8 +1047,9 @@ class TestEmitBinType:
         c.protocol = MagicMock(binarize=True)
         c.binarize = True
         c.compress = False
-        c.noise_transport = None
+        c.noise_transport = _OpenSession()
         c.crypto_key = None
+        c.handshake_event = MagicMock(is_set=lambda: True)
         c.client = MagicMock()
         c.identity = MagicMock(site_id="t")
         with patch("hivemind_bus_client.client.get_bitstring") as gb:
@@ -1073,7 +1082,7 @@ class TestEmitRespectsCallerSession:
 
     def _client(self):
         client = _make_client()
-        client.crypto_key = None
+        client.noise_transport = _OpenSession()
         client.protocol = MagicMock(binarize=True)
         client.binarize = True
         client.connected_event.set()
