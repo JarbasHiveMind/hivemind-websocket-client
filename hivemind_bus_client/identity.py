@@ -28,6 +28,9 @@ class NodeIdentity:
     #: The constructor sets it True only for the one case that must refuse.
     refuses_to_create_shared = False
 
+    #: None on an instance built without ``__init__``, like an unnamed identity.
+    app_name: Optional[str] = None
+
     def __init__(self, identity_file: Optional[str] = None,
                  app_name: Optional[str] = None,
                  shared_fallback: bool = True):
