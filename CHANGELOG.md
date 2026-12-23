@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.8a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.8a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.7a1...1.3.8a1)
+
+**Fixed bugs:**
+
+- close\(\) leaves its handlers on the bus of the application [\#369](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/369)
+
+**Merged pull requests:**
+
+- fix: release the application bus on close\(\) [\#375](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/375) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.7a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.7a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.6a1...1.3.7a1)
@@ -316,10 +328,6 @@
 ## [1.1.15a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.15a1) (2026-09-16)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.14a2...1.1.15a1)
-
-**Merged pull requests:**
-
-- fix: reconnect on a reused client after the listener restarts [\#247](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/247) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.1.14a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.14a2) (2026-09-16)
 
