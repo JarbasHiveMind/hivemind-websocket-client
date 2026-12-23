@@ -45,6 +45,8 @@ class HiveMindHTTPClient(threading.Thread):
     # seconds emit() waits for the handshake of a live session
     _EMIT_HANDSHAKE_TIMEOUT = 10.0
 
+    protocol = None  # bound in connect()
+
     def __init__(self, key: Optional[str] = None,
                  password: Optional[str] = None,
                  crypto_key: Optional[str] = None,
@@ -437,6 +439,11 @@ class HiveMindHTTPClient(threading.Thread):
 
     def shutdown(self):
         self.stopped.set()
+        self._release_bus()
+
+    def _release_bus(self):
+        if self.protocol is not None:
+            self.protocol.release_bus()
 
     #################
     # user facing api
@@ -453,12 +460,12 @@ class HiveMindHTTPClient(threading.Thread):
     def remove(self, event_name: str, func: Callable):
         if event_name in self._handlers:
             self._handlers[event_name] = [h for h in self._handlers[event_name]
-                                          if h is not func]
+                                          if h != func]
 
     def remove_mycroft(self, event_name: str, func: Callable):
         if event_name in self._agent_handlers:
             self._agent_handlers[event_name] = [h for h in self._agent_handlers[event_name]
-                                                if h is not func]
+                                                if h != func]
 
     def emit(self, message: Union[MycroftMessage, HiveMessage],
              binary_type: HiveMindBinaryPayloadType = HiveMindBinaryPayloadType.UNDEFINED):
@@ -649,6 +656,7 @@ class HiveMindHTTPClient(threading.Thread):
         # — writing it back would rewrite the node's own site, and reading it
         # back would silently ignore `client.site_id = ...` set before connect.
         self._site_id = site_id or self._site_id or self.identity.site_id
+        previous = self.protocol
         if protocol is None:
             LOG.debug("Initializing HiveMindSlaveProtocol")
             self.protocol = HiveMindSlaveProtocol(self,
@@ -661,20 +669,22 @@ class HiveMindHTTPClient(threading.Thread):
             if self._site_id is not None:
                 self.protocol.site_id = self._site_id
 
+        if previous is not None and previous is not self.protocol:
+            previous.unbind()
         LOG.info("Connecting to Hivemind")
         self.protocol.bind(bus)
         # A listener restart ends the session without a /disconnect, so the
         # handshake event and the Noise transport of the previous session
         # survive on this object. wait_for_handshake() below would return at
         # once on the stale event, and the first message would be encrypted
-        # against a CipherState the server has already dropped. Only the
-        # client's own session state is cleared here: the protocol above is
-        # the one this connection will use, and resetting it would discard
-        # the site it was just given.
+        # against a CipherState the server has already dropped. A protocol
+        # that is used again would also ignore the new handshake.
         with self._session_lock():
             self.connected.clear()
             self.handshake_event.clear()
             self.noise_transport = None
+            if previous is self.protocol:
+                self.protocol.reset_connection_state()
         url = f"{self.base_url}/connect"
         response = requests.post(url, params={"authorization": self.auth},
                                  timeout=self.http_timeout)
@@ -718,6 +728,7 @@ class HiveMindHTTPClient(threading.Thread):
         finally:
             # even if the POST times out, the local session must not survive
             self._invalidate_local_session()
+            self._release_bus()
 
     def get_messages(self) -> List[str]:
         """Retrieve messages from the HiveMind server."""

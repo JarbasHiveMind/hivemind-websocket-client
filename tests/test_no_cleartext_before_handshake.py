@@ -196,11 +196,15 @@ class _HttpMaster(_Master):
                 self.wfile.write(data)
 
             def do_GET(self):
-                if urlparse(self.path).path == "/get_messages":
-                    messages, master.outbox = master.outbox, []
-                    self._reply({"messages": messages})
+                binary = urlparse(self.path).path == "/get_binary_messages"
+                ready = [m for m in master.outbox if isinstance(m, bytes) == binary]
+                for message in ready:
+                    master.outbox.remove(message)
+                if binary:
+                    self._reply({"b64_messages": [
+                        base64.b64encode(m).decode() for m in ready]})
                 else:
-                    self._reply({"b64_messages": []})
+                    self._reply({"messages": ready})
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
