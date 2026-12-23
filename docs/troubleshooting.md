@@ -41,11 +41,17 @@ ERROR - HiveMind refused this identity: invalid api key. Check that the client i
 
 If you add the key on the server, the application connects without a restart. In Python, `connect()` waits for that. With `handshake_max_retries` it raises `ConnectionRefusedError`.
 
-Fix: run `hivemind-core list-clients` on the hub. If the key of the client is in the list, do nothing more. If not, store the right key with `hivemind-client --app <name> set-identity --key <key>` and start the application again.
+Fix: run `hivemind-core list-clients` on the server and look for the access key of the client.
+
+- The key is in the list: wait up to 90 seconds.
+- The client is not in the list: add it on the server with `hivemind-core add-client --access-key <key> --password <password>`, with the access key and password of the client.
+- The client is in the list with a different key: run `hivemind-client --app <name> set-identity --key <key>` on the client. Then start the application again.
 
 A 1008 close on a session that was already established is a protocol error, not a refusal. The client logs a warning and reconnects after a few seconds.
 
 ## The server pinned another key for this client
+
+This error is in the log of the application. `test-identity` can report success for it ([issue #376, success for a refused client](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/376)).
 
 ```text
 ERROR - HiveMind refused this identity: client Noise static key contradicts the pinned key. If this client was reinstalled or moved, run 'hivemind-core reset-noise-pin <client id>' on the server. If not, another device uses its access key. The client keeps trying slowly
@@ -74,6 +80,8 @@ Fix:
 
 After 5 failed handshakes in 60 seconds, hivemind-core 5.3.15a1 or later refuses the access key. The error is `HiveMind refused this identity: too many failed handshakes`, also with the correct password. An attempt during the wait does not make the wait longer. `handshake_failures_per_key` and `handshake_failure_window` in the hivemind-core configuration set the two limits.
 
+hivemind-core also blocks an IP address after 20 failed handshakes in 60 seconds (`handshake_failures_per_ip`). Ten or more refused satellites behind one address can reach that limit when they start together, and a satellite with the correct password then gets the same error. Stop the refused satellites, or correct them. The other satellites connect by themselves.
+
 In Python, a wrong password has these results:
 
 | Call | Result |
@@ -85,7 +93,7 @@ In Python, a wrong password has these results:
 
 When the server already refuses the access key, `HiveMessageBusClient.connect(handshake_max_retries=3)` raises `ConnectionRefusedError` with the reason `too many failed handshakes`. The two `AsyncHiveMessageBusClient` calls do the same only when the identity has no [pinned key](security.md#server-key-pinning) for this server. An identity that connected before has one. The async calls then give the results of the table, also with the correct password ([#348](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/348)). After `too many failed handshakes`, wait 60 seconds and connect with a new async client. `HiveMessageBusClient` waits by itself, and its attempt during the block does not count as a failed handshake.
 
-The background reconnect of `HiveMessageBusClient` stops only when you call `close()`. `AsyncHiveMessageBusClient` has no background reconnect. When you catch the error, call `close()`, or `await client.close()` for the async client. Then make a new client with the correct password.
+The background reconnect of `HiveMessageBusClient` stops only when you call `close()`. `AsyncHiveMessageBusClient` has no background reconnect. To use another password after an error, call `close()`, or `await client.close()` for the async client. Then make a new client with the correct password. If you correct the password on the server, `HiveMessageBusClient` connects by itself.
 
 ## The hub does not answer
 
@@ -104,7 +112,9 @@ Error: HiveMind refused this identity: the server Noise static key for 127.0.0.1
 
 The server shows a Noise key that is not the pinned key. `test-identity` prints only the `forget-server` advice for this refusal.
 
-Fix: if you reinstalled or restored hivemind-core, stop every application that uses the identity. Run `hivemind-client --app <name> forget-server`. For an identity that only an HTTP client uses, the command lists the pin and does not remove it, so run it again with `--pinned-key <key>`, without `--host` and `--port`. Wait one minute, then start the applications again. If the client is refused again, [Forget a server key](security.md#forget-a-server-key) lists the causes.
+The log of an application has the same reason after `HiveMind connection refused:`. `HiveMessageBusClient` refuses that server each time and checks again after 60 to 90 seconds.
+
+Fix: if you reinstalled or restored hivemind-core, stop every application that uses the identity. If the client is not in `hivemind-core list-clients`, add it again. Run `hivemind-client --app <name> forget-server`. For an identity that only an HTTP client uses, the command lists the pin and does not remove it, so run it again with `--pinned-key <key>`, without `--host` and `--port`. Wait one minute, then start the applications again. If the client is refused again, [Forget a server key](security.md#forget-a-server-key) lists the causes.
 
 If you did not reinstall or restore it, find out which machine answers at that address before you trust it. [Security](security.md#server-key-pinning) has the details.
 

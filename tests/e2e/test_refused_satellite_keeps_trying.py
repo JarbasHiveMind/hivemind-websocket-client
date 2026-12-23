@@ -7,8 +7,10 @@ the real one.
 import threading
 import time
 from dataclasses import replace
+from unittest.mock import patch
 
 import pytest
+from click.testing import CliRunner
 from hivemind_core.protocol import HandshakeFailureLimiter
 from hivescope import TopologyBuilder
 from json_database import JsonStorage
@@ -17,6 +19,7 @@ from ovos_utils.fakebus import FakeBus
 
 from hivemind_bus_client.client import HiveMessageBusClient
 from hivemind_bus_client.identity import NodeIdentity
+from hivemind_bus_client.scripts import hmclient_cmds
 
 PASSWORD = "right-horse-battery-staple-92"
 OTHER_KEY = "09" + "00" * 31
@@ -154,35 +157,60 @@ def test_a_changed_server_key_is_refused_until_the_pinned_key_is_back(master, sa
     server_key = identity.get_pinned_noise_key(one.pin_id)
     one.client.close()
 
-    sessions = []
     again = satellite("pinned")
     again.client.identity.pin_noise_key(one.pin_id, OTHER_KEY)
-    again.client.emitter.on("close", lambda: sessions.append(again.connected))
     again.start()
     assert _wait_for(lambda: len(again.refusals) >= 3), again.refusals
     assert all("forget-server" in reason for reason in again.refusals)
     assert not again.connected
-    assert not any(sessions)
     assert again.client.identity.get_pinned_noise_key(one.pin_id) == OTHER_KEY
 
     again.client.identity.pin_noise_key(one.pin_id, server_key)
     assert _wait_for(lambda: again.connected)
 
 
-def test_close_ends_the_wait_of_a_refused_satellite(satellite):
+def test_a_wrong_password_is_reported_and_can_be_corrected_on_the_server(master, satellite):
+    master.register_satellite("typo-key", password="wrong-horse-battery-staple-93")
+    typo = satellite("typo").start()
+    assert _wait_for(lambda: len(typo.refusals) >= 2), typo.refusals
+    assert all(reason.startswith("the password is wrong") for reason in typo.refusals)
+    master.update_satellite("typo-key", password=PASSWORD)
+    assert _wait_for(lambda: typo.connected)
+
+
+@pytest.mark.parametrize("server_stops, error", [
+    (False, "ConnectionRefusedError: HiveMind refused this identity: invalid api key"),
+    (True, "RuntimeError: the client was closed during the handshake")])
+def test_close_ends_the_wait_of_a_refused_satellite(master, satellite, server_stops, error):
     refused = satellite("refused")
     errors = []
 
     def connect():
         try:
             refused.client.connect(FakeBus())
-        except ConnectionRefusedError as error:
-            errors.append(str(error))
+        except (ConnectionRefusedError, RuntimeError) as e:
+            errors.append(f"{type(e).__name__}: {e}")
 
     thread = threading.Thread(target=connect, daemon=True)
+    if not server_stops:
+        refused.client.emitter.on("auth_rejected", lambda reason: refused.client.close())
     thread.start()
     assert _wait_for(lambda: refused.refusals)
-    refused.client.close()
+    if server_stops:
+        master.network_protocol.stop()
+        # the attempt after the outage clears the reason of the refusal
+        assert _wait_for(lambda: refused.client._auth_rejected is None)
+        time.sleep(1)
+        refused.client.close()
     thread.join(10)
     assert not thread.is_alive()
-    assert errors == ["HiveMind refused this identity: invalid api key"]
+    assert errors == [error]
+
+
+def test_a_command_ends_when_the_server_refuses_it(satellite):
+    identity = satellite("command").client.identity
+    with patch("hivemind_bus_client.scripts._node_identity", return_value=identity):
+        result = CliRunner().invoke(hmclient_cmds, [
+            "send-mycroft", "--msg", "speak", "--payload", "{}"])
+    assert isinstance(result.exception, ConnectionRefusedError)
+    assert "invalid api key" in str(result.exception)

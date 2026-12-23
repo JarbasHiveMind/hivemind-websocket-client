@@ -645,9 +645,9 @@ class HiveMessageBusClient(OVOSBusClient):
     def latch_refusal(self, reason: str) -> None:
         """Record that this client refused the server.
 
-        The protocol calls this for a server key that contradicts the pinned
-        key, and then closes the connection. The client never accepts that
-        server. It checks again slowly, because the right server can return.
+        That is a server key that contradicts the pinned key, or a server that
+        does not have the password. The caller closes the connection. The
+        client checks again slowly, because the cause can end on the server.
         """
         LOG.error(f"HiveMind connection refused: {reason}. "
                   f"The client keeps trying slowly")
@@ -767,12 +767,16 @@ class HiveMessageBusClient(OVOSBusClient):
             self.handshake_event.wait(timeout=timeout)
             if self.handshake_event.is_set():
                 return
-            password_failure = self._wrong_password()
-            refused = password_failure or self._auth_rejected
-            if refused and (max_retries is not None or self.stopping):
+            # read once: the worker clears both before its next attempt
+            wrong_password = self._wrong_password()
+            refused = self._auth_rejected
+            closed = self.stopping
+            if (wrong_password or refused) and (max_retries is not None or closed):
                 raise ConnectionRefusedError(
-                    password_failure
-                    or f"HiveMind refused this identity: {self._auth_rejected}")
+                    wrong_password
+                    or f"HiveMind refused this identity: {refused}")
+            if closed:
+                raise RuntimeError("the client was closed during the handshake")
             if max_retries is not None and attempts >= max_retries:
                 raise RuntimeError("timed out waiting for handshake")
             attempts += 1
@@ -785,7 +789,7 @@ class HiveMessageBusClient(OVOSBusClient):
                     # worker replaces a dropped connection.
                     LOG.warning("handshake retry lost the connection: %s",
                                 error)
-            elif not refused:
+            elif not (wrong_password or refused):
                 LOG.warning("Can't start handshake because websocket connection is not yet open...")
                 self.connected_event.wait(timeout=timeout)
 
@@ -915,7 +919,10 @@ class HiveMessageBusClient(OVOSBusClient):
                 if self._stop_event.is_set():
                     break
 
-                refused = self._auth_rejected or self._wrong_password()
+                wrong_password = self._wrong_password()
+                if wrong_password and not self._auth_rejected:
+                    self.latch_refusal(wrong_password)
+                refused = self._auth_rejected
                 # Jitter the wait (not the stored retry value) so that a core
                 # restart, which disconnects the whole fleet at once, does not
                 # make every satellite wake up and reconnect at the exact same

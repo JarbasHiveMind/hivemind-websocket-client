@@ -203,14 +203,22 @@ Constructor arguments of `HiveMessageBusClient` (`hivemind_bus_client/client.py`
 
 `connect(bus=FakeBus(), protocol=None, site_id=None, handshake_max_retries=None)` retries the handshake forever when `handshake_max_retries` is `None`. Each retry waits 5 seconds.
 
-When the server refuses the access key or the password, `HiveMessageBusClient` logs the reason and tries again after 60 to 90 seconds. It continues until you call `close()`. If you add the access key on the server later, the client connects without a restart. The result of `connect()` depends on the bound:
+When the server refuses the access key or the password, `HiveMessageBusClient` logs the reason and tries again after 60 to 90 seconds. It continues until you call `close()`. If you add the access key on the server later, the client connects without a restart. The result of `connect()` depends on `handshake_max_retries`:
 
-- With no `handshake_max_retries`, `connect()` waits until the server accepts the client.
-- With `handshake_max_retries`, `connect()` raises `ConnectionRefusedError` with the reason after a few seconds. The client continues to try in the background.
+- Without it, `connect()` waits until there is a session.
+- With it, `connect()` raises `ConnectionRefusedError` with the reason after a few seconds. The client continues to try in the background. Wait for `client.handshake_event` to know when it has a session. Do not call `connect()` again before `close()`.
 
-The client emits `auth_rejected` with the reason for each refusal of the access key or the server key: `client.emitter.on("auth_rejected", handler)`. An application that must stop after a refusal calls `client.close()` in that handler.
+`connect()` can return before the server refuses the key of the client, for example after a reinstall ([issue #364, session reported too early](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/364)). The client then emits `auth_rejected` and tries again as above.
 
-`AsyncHiveMessageBusClient` and `HiveMindHTTPClient` do not connect again after a refusal. [A wrong password](troubleshooting.md#a-wrong-password) gives the result for each client and the recovery steps.
+The client emits `auth_rejected` with the reason for each refusal. Register the handler before `connect()`. An application that must stop after a refusal closes the client there, and a `connect()` that still waits then raises `ConnectionRefusedError`:
+
+```python
+client.emitter.on("auth_rejected", lambda reason: client.close())
+```
+
+When you call `close()` at another time, a `connect()` that still waits raises `RuntimeError`.
+
+`AsyncHiveMessageBusClient` and `HiveMindHTTPClient` do not try again after a refusal. Your application calls `connect()` again. [A wrong password](troubleshooting.md#a-wrong-password) gives the result for each client and the recovery steps.
 
 The client adds two handlers to the bus that you give to `connect()`. `close()` removes them, and `shutdown()` or `disconnect()` on the HTTP client does the same. Your own handlers stay. A second `connect()` on a sync client that runs raises `RuntimeError` and changes nothing.
 

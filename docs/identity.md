@@ -141,7 +141,7 @@ An identity file that exists but does not parse stops the node. The library does
 hivemind_bus_client.exceptions.IdentityFileCorrupted: identity file /home/user/hm-demo/config/hivemind/docs-nohub/_identity.json exists but could not be parsed. Refusing to mint a new identity — restore it from a backup or delete it to start over as a new node.
 ```
 
-Restore the file from a backup. If you delete it, the node starts as a new node with a new Noise key. The hub pinned the old key, so run `hivemind-core reset-noise-pin` on the hub to make it forget that pin.
+Restore the file from a backup. If you delete it, the node starts as a new node with a new Noise key. The hub pinned the old key, so run `hivemind-core reset-noise-pin <client id>` on the hub to make it forget that pin.
 
 ---
 [← Install and connect](install-and-connect.md) · [Home](index.md) · [CLI reference →](cli.md)

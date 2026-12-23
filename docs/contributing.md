@@ -58,7 +58,7 @@ The first script writes `docs/img/encoding-sizes-results.json`. The second write
 ## Rules for a change
 
 - This library is the reference client of the HiveMind wire protocol. A change to `protocol.py`, `message.py`, `serialization.py`, `encryption.py` or `noise.py` must stay compatible with deployed hubs and satellites.
-- A refusal does not stop the sync client. It waits `REFUSED_RETRY_INTERVAL` seconds or more before the next attempt. Do not make this interval shorter than 60 seconds, because hivemind-core blocks an access key after 5 failed handshakes in 60 seconds.
+- A refusal does not stop the sync client. It waits `REFUSED_RETRY_INTERVAL` seconds or more before the next attempt. Do not make this interval shorter than 60 seconds, because in 60 seconds hivemind-core blocks an access key after 5 failed handshakes and an IP address after 20. One refusal can cost two failed handshakes. A 1008 close on an established session is not a refusal, and the client reconnects after a few seconds.
 - `connect()` keeps its `handshake_max_retries` argument. Do not remove the bound.
 - `NodeIdentity` refuses an identity file that does not parse. Do not relax that check: a silent fallback makes a new Noise key, and every peer that pinned the old key then refuses the node.
 - A regression test fails before the fix and passes after it.

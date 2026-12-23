@@ -132,7 +132,7 @@ An async client that has a `node_id` pin for the server and no `host:port` pin f
 
 ### What removes a pin
 
-A connection never removes or replaces a pin. Only `forget-server` does. When `KKpsk0` fails, for example because hivemind-core no longer has this node's key, the sync client retries once with `XXpsk2`. That retry must show the pinned hivemind-core key too. The client refuses a different key each time. The sync client checks the server again after 60 to 90 seconds, so it connects by itself when the server with the pinned key is back. It never accepts the other key. After `forget-server`, start the application again, because a client that runs keeps its copy of the pin.
+A connection never removes or replaces a pin. Only `forget-server` does. When `KKpsk0` fails, for example because hivemind-core no longer has this node's key, the sync client retries once with `XXpsk2`. That retry must show the pinned hivemind-core key too. The client refuses a different key each time. The sync client checks the server again after 60 to 90 seconds, so it connects by itself when the server with the pinned key is back. It never accepts the other key. To trust a new server key, stop the application first, then follow [Forget a server key](#forget-a-server-key).
 
 ### Forget a server key
 

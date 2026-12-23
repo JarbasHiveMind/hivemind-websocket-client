@@ -36,8 +36,9 @@ Never install into a shared venv. CI runs `tests/` with the `test,e2e` extras on
 
 - A change to `protocol.py`, `message.py`, `serialization.py`, `encryption.py` or `noise.py` stays backward compatible with deployed hubs and satellites.
 - `connect()` on the sync and async clients takes `handshake_max_retries` and passes it to `wait_for_handshake()`. Do not remove this bound.
-- A refusal never stops the sync client. After close code `AUTH_REJECTED_CLOSE_CODE = 1008`, a wrong password or a changed server key, it logs the reason and tries again after `REFUSED_RETRY_INTERVAL` or more. Keep that interval at 60 seconds or more: hivemind-core blocks an access key after 5 failed handshakes in 60 seconds. A 1008 on an established session reconnects with the short delay.
-- A pinned server key never changes by itself. The client refuses a server with another key each time; `hivemind-client forget-server` or `NodeIdentity.forget_noise_key()` removes it.
+- A refusal never stops the sync client. After close code `AUTH_REJECTED_CLOSE_CODE = 1008`, a failed Noise password or a changed server key, it logs the reason and tries again after `REFUSED_RETRY_INTERVAL` or more. Keep that interval at 60 seconds or more. In 60 seconds, hivemind-core blocks an access key after 5 failed handshakes and an IP address after 20, and one refusal can cost two (`KKpsk0`, then `XXpsk2`).
+- A 1008 on an established session reconnects with the short delay. After `XXpsk2`, a session is established when the first frame of the server arrives (`NoiseTransport.peer_confirmed`).
+- A pinned server key never changes by itself. The client refuses a server with another key each time. `hivemind-client forget-server` or `NodeIdentity.forget_noise_key()` removes it.
 - `NodeIdentity` without `app_name` never creates `~/.config/hivemind/_identity.json`; only an explicit `identity_file=` or `hivemind-client --shared` does (HIVEMIND-CRYPTO-1 §2).
 - `NodeIdentity` refuses an identity file that exists but does not parse (`IdentityFileCorrupted`). Never relax `_assert_identity_readable()`: a fallback mints a new Noise key and every peer that pinned the old one refuses the node.
 - A regression test fails before the fix and passes after it. Revert only the source to prove it.
