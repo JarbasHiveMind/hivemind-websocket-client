@@ -37,7 +37,7 @@ Error: HiveMind refused this identity: invalid api key
 
 The hub closed the connection with code 1008. The access key is not in the hub database, or the hub revoked it. The client does not reconnect, because the same key fails each time. In Python, `connect()` raises `ConnectionRefusedError`.
 
-Fix: run `hivemind-core export-clients` on the hub. It prints the full access keys, which `list-clients` shortens in a narrow terminal. Then store the right key with `hivemind-client --app <name> set-identity --key <key>`.
+Fix: run `hivemind-core export-clients` on the hub. It prints the full access keys, which `list-clients` shortens in a terminal of 80 columns. Then store the right key with `hivemind-client --app <name> set-identity --key <key>`.
 
 A 1008 close on a session that was already established is a protocol error, not a refusal. The client logs a warning and reconnects.
 
@@ -53,7 +53,7 @@ With protocol v3, the client and the server each make the same secret key, the N
 Fix:
 
 1. Stop the program that uses the identity, because each of its attempts counts as a failed handshake.
-2. On the server, run `hivemind-core export-clients`. Find the line that has the access key of this client, and read its password. `list-clients` shortens both in a narrow terminal.
+2. On the server, run `hivemind-core export-clients`. Find the line that has the access key of this client, and read its password. `list-clients` shortens both in a terminal of 80 columns.
 3. On the client, run `hivemind-client --app <name> set-identity --password <password>`. This command also deletes the stored PSKs, and the client makes them again.
 4. If the error is `too many failed handshakes`, wait 60 seconds. The access key is correct, so do not change it.
 5. Run `hivemind-client --app <name> test-identity`. When it prints `== Identity successfully connected to HiveMind!`, start the program.
@@ -103,7 +103,7 @@ First check that the client has the correct host and port. Then do these steps, 
    hivemind-core export-clients
    ```
 
-   Do not copy the key from `list-clients`. In a narrow terminal, that command shortens the key, and `add-client` with the short key makes a second client.
+   Do not copy the key from `list-clients`. In a terminal of 80 columns, that command shortens the key, and `add-client` with the short key makes a second client.
 
 3. Stop hivemind-core. A server that runs can write the old password back.
 4. Store the password on the server. On hivemind-core 4.0.0, `add-client` with the access key of a registered client replaces its password:
@@ -112,10 +112,10 @@ First check that the client has the correct host and port. Then do these steps, 
    hivemind-core add-client --name <client name> --access-key <key> --password <password>
    ```
 
-   This command also replaces the name and the encryption key of the client. It removes the administrator status, so add `--admin True` when `is_admin` was `True`.
+   This command also replaces the name and the encryption key of the client. A client that has a password does not need the encryption key, so do not copy it. The command removes the administrator status, so add `--admin True` when `is_admin` was `True`.
 
 5. Start hivemind-core.
-6. Store the same password on the client. For an application that reads the shared identity file, write `--shared` in place of `--app <name>`:
+6. Store the same password on the client. If the file `~/.config/hivemind/<name>/_identity.json` does not exist on the client, write `--shared` in place of `--app <name>`:
 
    ```bash
    hivemind-client --app <name> set-identity --password <password>
