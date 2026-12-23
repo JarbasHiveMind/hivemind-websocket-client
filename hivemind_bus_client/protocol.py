@@ -247,6 +247,29 @@ class HiveMindSlaveInternalProtocol:
         self.bus.on("message", self.handle_outgoing_mycroft)  # catch all
         self._registered = True
 
+    def _emit(self, message: HiveMessage):
+        """Send through the bound client, from any thread.
+
+        ``emit`` of the async client is a coroutine, and a bus handler can run
+        outside the event loop thread.
+        """
+        result = self.hm_bus.emit(message)
+        if asyncio.iscoroutine(result):
+            loop = self.hm_bus.loop
+            if loop is None or loop.is_closed():
+                # raising here would stop the other handlers of the bus
+                result.close()
+                LOG.error(f"could not send {message.msg_type} to HiveMind: "
+                          "the event loop of the client does not run")
+                return
+            asyncio.run_coroutine_threadsafe(
+                result, loop).add_done_callback(self._log_send_error)
+
+    @staticmethod
+    def _log_send_error(future):
+        if not future.cancelled() and future.exception() is not None:
+            LOG.error(f"could not send to HiveMind: {future.exception()!r}")
+
     # mycroft handlers  - from slave -> master
     def handle_send(self, message: Message):
         """ ovos wants to send a HiveMessage
@@ -267,7 +290,7 @@ class HiveMindSlaveInternalProtocol:
             #   HiveMindListenerInternalProtocol will handle the request
             pass
         else:
-            self.hm_bus.emit(hmessage)
+            self._emit(hmessage)
 
     def handle_outgoing_mycroft(self, message: Message):
         """ forward internal messages to masters"""
@@ -279,19 +302,20 @@ class HiveMindSlaveInternalProtocol:
         if self.share_bus:
             msg = HiveMessage(HiveMessageType.SHARED_BUS,
                               payload=message)
-            self.hm_bus.emit(msg)
+            self._emit(msg)
 
         # this message is targeted at master
         # eg, a response to some bus event injected by master
         # note: master might completely ignore it
-        peers = message.context.get("destination")
-        if peers:
-            if not isinstance(peers, list):
-                peers = [peers]
-            if self.node_id in peers:
-                msg = HiveMessage(HiveMessageType.BUS,
-                                  payload=message)
-                self.hm_bus.emit(msg)
+        if self.is_for_master(message):
+            self._emit(HiveMessage(HiveMessageType.BUS, payload=message))
+
+    def is_for_master(self, message: Message) -> bool:
+        """True when handle_outgoing_mycroft sends this message to the master."""
+        peers = message.context.get("destination") or []
+        if not isinstance(peers, list):
+            peers = [peers]
+        return self.node_id in peers
 
 
 @dataclass()

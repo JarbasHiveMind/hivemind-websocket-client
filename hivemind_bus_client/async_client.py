@@ -216,6 +216,8 @@ class AsyncHiveMessageBusClient:
         self.emitter = EventEmitter()
         self._ws: Optional["websockets.WebSocketClientProtocol"] = None
         self._receive_task: Optional[asyncio.Task] = None
+        # the event loop of connect(), for senders on other threads
+        self.loop: Optional[asyncio.AbstractEventLoop] = None
         self.protocol = None  # bound in connect()
 
         # Reconnecting cannot fix a wrong key or password: the credentials do
@@ -325,6 +327,7 @@ class AsyncHiveMessageBusClient:
         """
         from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 
+        self.loop = asyncio.get_running_loop()
         # Fail closed before the handshake: the first Noise contact must pin
         # the server key, and an identity that refuses to persist cannot.
         self.identity._refuse_if_it_would_create_the_shared_file("pin a server key in")
@@ -807,8 +810,13 @@ class AsyncHiveMessageBusClient:
                 if not ctx["session"].get("site_id"):
                     ctx["session"]["site_id"] = self.site_id
                 message.payload = payload
-                # also surface to internal-bus subscribers
-                self.internal_bus.emit(message.payload)
+                # also surface to internal-bus subscribers, except when the
+                # slave protocol would read the message there and send it again
+                internal = getattr(self.protocol, "internal_protocol", None)
+                if not (internal is not None
+                        and internal.bus is self.internal_bus
+                        and internal.is_for_master(payload)):
+                    self.internal_bus.emit(message.payload)
 
             LOG.debug(f"sending to HiveMind: {message.msg_type}")
 
