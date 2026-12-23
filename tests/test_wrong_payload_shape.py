@@ -95,9 +95,12 @@ def session(request, identity):
     client.protocol.hive_mapper = HiveMapper()
     client.handshake_event.set()
     with patch.object(module, "LOG") as log, patch.object(protocol, "LOG") as protocol_log:
+        # reports of a dropped message only: the log is shared with the threads
+        # that other tests of the suite leave running
         yield client, heard, lambda: [c for m in (log, protocol_log)
                                       for c in m.method_calls
-                                      if c[0] in ("warning", "error", "exception")]
+                                      if c[0] in ("warning", "error", "exception")
+                                      and "dropping" in str(c).lower()]
 
 
 def receive(client, frame):
