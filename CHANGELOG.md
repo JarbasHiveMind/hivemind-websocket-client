@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.5a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.5a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.4a1...1.3.5a1)
+
+**Merged pull requests:**
+
+- fix: send no application message before the handshake completes [\#370](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/370) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.4a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.4a1) (2026-12-22)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.3a1...1.3.4a1)

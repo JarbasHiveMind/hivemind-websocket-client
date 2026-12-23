@@ -15,7 +15,7 @@ from ovos_utils.log import LOG
 from hivemind_bus_client.client import BinaryDataCallbacks
 from hivemind_bus_client.encryption import (encrypt_as_json, decrypt_from_json, encrypt_bin, decrypt_bin,
                                             SupportedEncodings, SupportedCiphers, hybrid_encrypt)
-from hivemind_bus_client.exceptions import MetadataTooLarge
+from hivemind_bus_client.exceptions import HandshakeNotComplete, MetadataTooLarge
 from hivemind_bus_client.noise import CHUNK_SIZE, NoiseTransportFailed
 from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
 from hivemind_bus_client.message import (HiveMessage, HiveMessageType,
@@ -42,6 +42,9 @@ class HiveMindHTTPClient(threading.Thread):
     """
     A client for the HiveMind HTTP server protocol.
     """
+
+    # seconds emit() waits for the handshake of a live session
+    _EMIT_HANDSHAKE_TIMEOUT = 10.0
 
     def __init__(self, key: Optional[str] = None,
                  password: Optional[str] = None,
@@ -474,11 +477,26 @@ class HiveMindHTTPClient(threading.Thread):
 
     def emit(self, message: Union[MycroftMessage, HiveMessage],
              binary_type: HiveMindBinaryPayloadType = HiveMindBinaryPayloadType.UNDEFINED):
+        """Send a message once the handshake is complete (HIVEMIND-CRYPTO-1 §3).
+
+        Raises:
+            ConnectionAbortedError: ``connect()`` was not called.
+            HandshakeNotComplete: no session exists after
+                ``_EMIT_HANDSHAKE_TIMEOUT`` seconds. Nothing was sent.
+        """
         if not self.connected.is_set():
             raise ConnectionAbortedError("self.connect() needs to be called first!")
         if isinstance(message, MycroftMessage):
             message = HiveMessage(msg_type=HiveMessageType.BUS,
                                   payload=message)
+        if message.msg_type not in (HiveMessageType.HANDSHAKE, HiveMessageType.HELLO):
+            # this thread polls the handshake frames: a wait on it blocks them
+            own_thread = threading.current_thread() is self
+            if not self.handshake_event.wait(
+                    0 if own_thread else self._EMIT_HANDSHAKE_TIMEOUT):
+                raise HandshakeNotComplete(
+                    f"{message.msg_type} message not sent: the HiveMind "
+                    "handshake is not complete")
         if message.msg_type == HiveMessageType.BUS:
             ctxt = dict(message.payload.context)
             if "source" not in ctxt:
@@ -520,6 +538,11 @@ class HiveMindHTTPClient(threading.Thread):
 
         with self._session_lock():
             noise_transport = getattr(self, "noise_transport", None)
+            crypto_key = self.crypto_key
+        if (noise_transport is None and not crypto_key
+                and message.msg_type != HiveMessageType.HANDSHAKE):
+            raise HandshakeNotComplete(
+                f"{message.msg_type} message not sent: the session ended")
         if noise_transport is not None:
             # protocol v3: the Noise transport CipherState replaces the v2
             # AEAD, HELLO included; send_message chunks an oversize payload
@@ -539,14 +562,11 @@ class HiveMindHTTPClient(threading.Thread):
             return
 
         if bitstr is not None:
-            if self.crypto_key:
-                payload = encrypt_bin(self.crypto_key, bitstr.bytes, cipher=self.cipher)
-            else:
-                payload = bitstr.bytes
+            payload = encrypt_bin(crypto_key, bitstr.bytes, cipher=self.cipher)
         else:
             payload = serialize_message(message)
-            if self.crypto_key:
-                payload = encrypt_as_json(self.crypto_key, payload,
+            if crypto_key:
+                payload = encrypt_as_json(crypto_key, payload,
                                           cipher=self.cipher, encoding=self.json_encoding)
 
         url = f"{self.base_url}/send_message"
