@@ -726,8 +726,6 @@ class TestNoiseKKFallback:
         proto.hm.close_connection.assert_called_once()
         assert _selected_pattern(proto) == "XXpsk2"
 
-    @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception,
-                       reason="hivemind-websocket-client#326")
     def test_a_password_that_cannot_be_encoded_reaches_the_caller(self):
         """Python reads a Latin-1 byte of argv as a lone surrogate, and the
         PSK derivation then raises UnicodeEncodeError, a ValueError. No retry

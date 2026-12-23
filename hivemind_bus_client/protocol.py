@@ -603,10 +603,14 @@ class HiveMindSlaveProtocol:
             noise_payload = canonical_json({
                 "binarize": self.binarize,
                 "encodings": [str(e.value) for e in SupportedEncodings]})
-            msg1 = handshake.write_message(noise_payload)
-        except (NoiseHandshakeFailed, ValueError):
-            # ValueError: an unusable pinned key. wait_for_handshake ignores
-            # it, so the connection must close here to reach the XXpsk2 retry.
+            try:
+                msg1 = handshake.write_message(noise_payload)
+            except ValueError as e:
+                # X25519 rejects the pinned key. wait_for_handshake ignores a
+                # ValueError, so the connection must close here to reach the
+                # XXpsk2 retry.
+                raise NoiseHandshakeFailed(f"message 1 failed: {e}") from e
+        except NoiseHandshakeFailed:
             LOG.exception("failed to start Noise handshake")
             self._abort_noise("failed to initialize Noise handshake")
             return
