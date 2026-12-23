@@ -76,6 +76,7 @@ def test_a_binarized_message_hands_the_transport_the_bitstring_bytes():
     binarized message is the bitstring's bytes inside the Noise frame."""
     transport = MagicMock()
     c = _client(transport)
+    c.handshake_event.set()
     c.binarize = True
     c.protocol.binarize = True
     message = HiveMessage(HiveMessageType.BUS, MycroftMessage("speak", {"utterance": "hi"}))
@@ -469,6 +470,7 @@ def test_a_large_binary_message_is_posted_in_full_chunks():
     before the last, so it keeps every chunk full size (no small first one)."""
     sender_transport, receiver_transport = _transport_pair()
     sender = _client(sender_transport)
+    sender.handshake_event.set()
     posted = []
 
     def capture(url, data, params, timeout):

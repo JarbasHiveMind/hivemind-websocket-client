@@ -20,6 +20,14 @@ from hivemind_bus_client.message import HiveMessage, HiveMessageType
 from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 
 
+class _OpenSession:
+    """A session that leaves each frame readable, so a test can check it."""
+
+    @staticmethod
+    def send_message(data, send, **_):
+        send(data)
+
+
 def _client(site_id="s"):
     # bound the way the terminal and the voice satellite bind it:
     # connect(FakeBus()) puts the protocol on a bus of its own, so the client
@@ -27,8 +35,8 @@ def _client(site_id="s"):
     client = HiveMessageBusClient(key="k", password="p", host="127.0.0.1",
                                   port=1, useragent="t", self_signed=True)
     client.binarize = False
-    client.crypto_key = None
-    client.noise_transport = None
+    client.noise_transport = _OpenSession()
+    client.handshake_event.set()
     client.client = MagicMock()
     client.connected_event.set()
     client.site_id = site_id
