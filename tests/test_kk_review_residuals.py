@@ -25,6 +25,7 @@ def _protocol() -> HiveMindSlaveProtocol:
     hm.config.port = 5678
     identity = MagicMock(spec=NodeIdentity)
     identity.name = "test-node"
+    identity.app_name = None
     return HiveMindSlaveProtocol(hm=hm, identity=identity, site_id="living-room")
 
 

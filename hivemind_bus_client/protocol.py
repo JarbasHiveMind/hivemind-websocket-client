@@ -541,13 +541,14 @@ class HiveMindSlaveProtocol:
         """The key pinned for this server.
 
         An async client with no host:port pin reads the ``node_id`` pin: older
-        async clients pinned there. The sync client never did, so a ``node_id``
-        pin that it finds belongs to the HTTP client.
+        async clients pinned there, or under ``"unknown"`` for a server that
+        sends no ``node_id``. The sync client never did, so a ``node_id`` pin
+        that it finds belongs to the HTTP client.
         """
         pinned = self.identity.get_pinned_noise_key(self._noise_pin_id)
         if pinned or not getattr(self.hm, "reads_node_id_pin", False):
             return pinned
-        return self.identity.get_pinned_noise_key(self.node_id)
+        return self.identity.get_pinned_noise_key(self.node_id or "unknown")
 
     def _emit(self, message: HiveMessage):
         """Send a protocol frame through the bound client.
@@ -690,7 +691,10 @@ class HiveMindSlaveProtocol:
         endpoint_pin = self.identity.get_pinned_noise_key(pin_id)
         pinned = self._pinned_server_key()
         if pinned and transport.remote_static_key != pinned:
-            repair = "hivemind-client forget-server"
+            repair = "hivemind-client"
+            if self.identity.app_name:
+                repair += f" --app {self.identity.app_name}"
+            repair += " forget-server"
             if not endpoint_pin or getattr(self.hm, "config", None) is None:
                 # the pin is under node_id, where a host and port cannot find it
                 repair += f" --pinned-key {pinned}"
