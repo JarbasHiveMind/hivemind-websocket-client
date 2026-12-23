@@ -24,7 +24,8 @@ from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 from hivemind_bus_client.serialization import (BINARY_ENCODABLE_TYPES,
                                                get_bitstring, decode_bitstring,
                                                is_handshake_frame)
-from hivemind_bus_client.util import (parse_text_frame, serialize_message,
+from hivemind_bus_client.util import (check_password, parse_text_frame,
+                                     serialize_message,
                                      unencrypted_frame_allowed)
 from poorman_handshake.asymmetric.utils import load_RSA_key
 
@@ -168,6 +169,7 @@ class HiveMindHTTPClient(threading.Thread):
 
     @password.setter
     def password(self, val):
+        check_password(val)
         self._password = val
 
     @key.setter
@@ -180,6 +182,7 @@ class HiveMindHTTPClient(threading.Thread):
         # identity. Writing them back overwrote the node's own access key,
         # password and name on the first save — and pinning a peer key saves.
         self._password = self._password or self.identity.password
+        check_password(self._password)
         self._access_key = self._access_key or self.identity.access_key
         self._host = self._host or self.identity.default_master
         self._port = self._port or self.identity.default_port
@@ -517,7 +520,10 @@ class HiveMindHTTPClient(threading.Thread):
                 ctxt["session"]["session_id"] = self.session_id
             if not ctxt["session"].get("site_id"):
                 ctxt["session"]["site_id"] = self.site_id
-            message.payload.context = ctxt
+            payload = message.payload
+            payload.context = ctxt
+            # the payload is a view: only an assignment reaches the frame
+            message.payload = payload
 
         LOG.debug(f"sending to HiveMind: {message.msg_type}")
         binarize = False

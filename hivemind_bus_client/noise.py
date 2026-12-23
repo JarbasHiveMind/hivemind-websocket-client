@@ -29,6 +29,8 @@ import threading
 from binascii import hexlify
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
+from hivemind_bus_client.util import check_password
+
 LOG = logging.getLogger("hivemind_bus_client.noise")
 
 
@@ -619,6 +621,7 @@ def start_noise_handshake(initiator: bool,
             "poorman-handshake was installed without the noise primitive")
     if psk is None and password is None:
         raise ValueError("either 'password' or 'psk' is required")
+    check_password(password)
     name = noise_protocol_name(pattern, suite)
     if key_path and os.path.dirname(key_path):
         os.makedirs(os.path.dirname(key_path), exist_ok=True)

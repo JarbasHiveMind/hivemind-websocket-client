@@ -7,6 +7,7 @@ from json_database import JsonConfigXDG
 from ovos_utils.log import LOG
 from ovos_utils.xdg_utils import xdg_config_home
 from hivemind_bus_client.exceptions import IdentityFileCorrupted
+from hivemind_bus_client.util import check_password
 from typing import Dict, List, Optional
 
 # one path segment: no separators, and it cannot be "." or ".."
@@ -237,6 +238,7 @@ class NodeIdentity:
     @password.setter
     def password(self, val: str):
         """Set the password for the node."""
+        check_password(val)
         self.IDENTITY_FILE["password"] = val
 
     @property

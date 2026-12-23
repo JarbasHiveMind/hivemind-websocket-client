@@ -46,7 +46,8 @@ from hivemind_bus_client.serialization import (
     get_bitstring,
     is_handshake_frame,
 )
-from hivemind_bus_client.util import (parse_text_frame, serialize_message,
+from hivemind_bus_client.util import (check_password, parse_text_frame,
+                                     serialize_message,
                                      unencrypted_frame_allowed)
 
 
@@ -288,6 +289,7 @@ class HiveMessageBusClient(OVOSBusClient):
         """
         self.identity = self.identity or shared_identity_for(type(self).__name__)
         self._password = self._password or self.identity.password
+        check_password(self._password)
         self._access_key = self._access_key or self.identity.access_key
         self._host = self._host or self.identity.default_master
         self._port = self._port or self.identity.default_port
@@ -338,6 +340,7 @@ class HiveMessageBusClient(OVOSBusClient):
 
     @password.setter
     def password(self, val):
+        check_password(val)
         self._password = val
 
     @key.setter
@@ -448,7 +451,11 @@ class HiveMessageBusClient(OVOSBusClient):
         elif isinstance(error, WebSocketTimeoutException):
             LOG.warning("HiveMind websocket heartbeat timed out")
         else:
-            LOG.warning("HiveMind websocket error: %r", error)
+            # the repr of a UnicodeError holds the whole text, which can be a
+            # secret
+            LOG.warning("HiveMind websocket error: %s",
+                        type(error).__name__ if isinstance(error, UnicodeError)
+                        else repr(error))
             # Event handlers are application callbacks; one faulty listener
             # must not terminate the reconnect worker.
             try:
