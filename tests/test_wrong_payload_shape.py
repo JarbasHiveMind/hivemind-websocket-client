@@ -4,6 +4,7 @@ HIVEMIND-MSG-1 §3: a node forwards or ignores a payload that it does not
 understand, and does not reject the connection over it.
 """
 import json
+import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -181,6 +182,23 @@ def test_a_frame_too_deep_to_decode_is_dropped_on_a_keyed_session(session):
 
     client.noise_transport, client.crypto_key = transport, None
     assert heard == []
+    check_kept(client, heard, warnings)
+
+
+# a depth that the decoder of this Python reads, and that delivery cannot copy
+TOO_DEEP_TO_DELIVER = 700 if sys.version_info < (3, 12) else 2000
+
+
+@pytest.mark.parametrize("session", ["sync", "async"], indirect=True)
+def test_a_message_too_deep_to_deliver_is_dropped(session):
+    client, heard, warnings = session
+    deep = "[" * TOO_DEEP_TO_DELIVER + "]" * TOO_DEEP_TO_DELIVER
+
+    receive_text(client, '{"msg_type": "bus", "payload": '
+                         '{"type": "speak", "data": {"a": %s}}}' % deep)
+
+    assert heard == []
+    assert "to deliver" in str(warnings())
     check_kept(client, heard, warnings)
 
 

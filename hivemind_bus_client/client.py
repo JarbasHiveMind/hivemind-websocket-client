@@ -1058,29 +1058,34 @@ class HiveMessageBusClient(OVOSBusClient):
             LOG.error("got encrypted message, but could not decrypt!")
             return
 
-        if (isinstance(message, HiveMessage) and message.msg_type == HiveMessageType.BINARY):
-            self._handle_binary(message)
-            return
+        try:
+            if (isinstance(message, HiveMessage) and message.msg_type == HiveMessageType.BINARY):
+                self._handle_binary(message)
+                return
 
-        if isinstance(message, HiveMessage):
-            self.emitter.emit('message', message.serialize())  # raw message
-            self._handle_hive_protocol(message)
-        elif isinstance(message, str):
-            self.emitter.emit('message', message)  # raw message
-            parsed = self._parse_or_drop(message)
-            if parsed is None:
-                return
-            self._handle_hive_protocol(parsed)
-        else:
-            if not isinstance(message, dict):
-                LOG.error("dropping a frame that is not a JSON object "
-                          "(HIVEMIND-MSG-1 §3)")
-                return
-            self.emitter.emit('message', json.dumps(message, ensure_ascii=False))  # raw message
-            parsed = self._parse_or_drop(message)
-            if parsed is None:
-                return
-            self._handle_hive_protocol(parsed)
+            if isinstance(message, HiveMessage):
+                self.emitter.emit('message', message.serialize())  # raw message
+                self._handle_hive_protocol(message)
+            elif isinstance(message, str):
+                self.emitter.emit('message', message)  # raw message
+                parsed = self._parse_or_drop(message)
+                if parsed is None:
+                    return
+                self._handle_hive_protocol(parsed)
+            else:
+                if not isinstance(message, dict):
+                    LOG.error("dropping a frame that is not a JSON object "
+                              "(HIVEMIND-MSG-1 §3)")
+                    return
+                self.emitter.emit('message', json.dumps(message, ensure_ascii=False))  # raw message
+                parsed = self._parse_or_drop(message)
+                if parsed is None:
+                    return
+                self._handle_hive_protocol(parsed)
+        except RecursionError:
+            # it decoded, but is nested too deep to be copied or serialized
+            LOG.warning("dropping a message nested too deep to deliver "
+                        "(HIVEMIND-MSG-1 §3)")
 
     @staticmethod
     def _parse_or_drop(frame) -> Optional[HiveMessage]:
