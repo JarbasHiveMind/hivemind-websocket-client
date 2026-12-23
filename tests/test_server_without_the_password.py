@@ -161,13 +161,16 @@ def test_a_server_without_the_password_gets_no_session(
 
     def connect():
         with suppress(Exception):  # a refused connection ends in an error
-            connecting = client.connect(FakeBus(), site_id="s")
+            # by default, HTTP stops after 5 retries and sync never stops
+            connecting = client.connect(FakeBus(), site_id="s",
+                                        handshake_max_retries=LIMIT * 5)
             if client_class is AsyncHiveMessageBusClient:
                 asyncio.run(asyncio.wait_for(connecting, LIMIT))
 
     threading.Thread(target=connect, daemon=True).start()
     try:
         assert server.done.wait(LIMIT), "the client kept the connection"
+        assert server.key, "the client left before the server answered"
         assert server.decrypted == []
         assert not client.crypto_key
         assert not client.handshake_event.is_set()
