@@ -83,11 +83,11 @@ The constructor and `HiveMessage.from_wire()` enforce these rules:
 - `bin_type` is valid only on `BINARY`.
 - On the wire, every type except `PING` must carry a `payload`. `BUS`, `SHARED_BUS` and the routing types refuse an empty `{}` payload, and `INTERCOM` refuses an empty payload too.
 
-`MalformedWirePayload` is a `ValueError`. The client drops a malformed frame and keeps the connection.
+`MalformedWirePayload` is a `ValueError`. On an established session, the client drops a malformed frame and keeps the connection. A text frame that is not a JSON object, or that is nested too deep to decode, is also dropped.
 
 A `route` that is not a list raises `MalformedWirePayload` when the message is built.
 
-A frame can pass these checks and still hold a wrong type deeper in: a routing payload that is not a `HiveMessage`, or a bus payload without a string `type`. On an established session, the client logs one warning, drops that message and keeps the connection. No handler gets it.
+A frame can pass these checks and still hold a wrong type deeper in: a routing payload that is not a `HiveMessage`, an inner payload that is not an object, or a bus payload without a string `type`. On an established session, the client logs one warning, drops that message and keeps the connection. No handler gets it.
 
 ## Binary payloads
 

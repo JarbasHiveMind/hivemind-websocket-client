@@ -188,6 +188,10 @@ def shape_error(message: 'HiveMessage') -> Optional[str]:
             message = message.payload
         except (TypeError, ValueError) as e:
             return f"the {message.msg_type} payload is not a HiveMessage: {e}"
+        # the constructor takes a payload of any type from a nested envelope
+        if message.msg_type != HiveMessageType.BINARY and \
+                not isinstance(message._payload, dict):
+            return f"the {message.msg_type} payload is not an object"
     return None
 
 

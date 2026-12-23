@@ -105,8 +105,11 @@ def session(request, identity):
 
 def receive(client, frame):
     """Hand the client one frame, as its Noise session decrypts it."""
-    client.noise_transport.decrypt_frame.return_value = \
-        frame if isinstance(frame, bytes) else json.dumps(frame)
+    receive_text(client, frame if isinstance(frame, bytes) else json.dumps(frame))
+
+
+def receive_text(client, text):
+    client.noise_transport.decrypt_frame.return_value = text
     client.on_message(b"ciphertext")
 
 
@@ -127,6 +130,56 @@ def test_a_wrong_payload_drops_the_message_only(session, name):
     # an exception here ends the connection of the websocket clients
     receive(client, BAD[name])
 
+    assert heard == []
+    check_kept(client, heard, warnings)
+
+
+@pytest.mark.parametrize("depth", [1, 2])
+@pytest.mark.parametrize("inner", ["ping", "intercom", "hello", "shake"])
+@pytest.mark.parametrize("wrapper", ["broadcast", "propagate", "query", "cascade", "escalate"])
+def test_an_inner_payload_that_is_not_an_object_drops_the_message(session, wrapper, inner, depth):
+    client, heard, warnings = session
+    frame = {"msg_type": inner, "payload": [1]}
+    for _ in range(depth):
+        frame = wrapped(wrapper, frame)
+
+    receive(client, frame)
+
+    assert heard == []
+    check_kept(client, heard, warnings)
+
+
+@pytest.mark.parametrize("frame", [[1], 7, None, True], ids=str)
+def test_a_frame_that_is_not_an_object_is_dropped(session, frame):
+    client, heard, warnings = session
+
+    receive(client, frame)
+
+    assert heard == []
+    check_kept(client, heard, warnings)
+
+
+DEEP = "[" * 200000 + "]" * 200000
+
+
+@pytest.mark.parametrize("text", [DEEP, json.dumps(DEEP)], ids=["frame", "frame-in-a-string"])
+def test_a_frame_too_deep_to_decode_is_dropped(session, text):
+    client, heard, warnings = session
+
+    receive_text(client, text)
+
+    assert heard == []
+    check_kept(client, heard, warnings)
+
+
+def test_a_frame_too_deep_to_decode_is_dropped_on_a_keyed_session(session):
+    client, heard, warnings = session
+    transport, client.noise_transport = client.noise_transport, None
+    client.crypto_key = "k" * 16
+
+    client.on_message(DEEP)
+
+    client.noise_transport, client.crypto_key = transport, None
     assert heard == []
     check_kept(client, heard, warnings)
 

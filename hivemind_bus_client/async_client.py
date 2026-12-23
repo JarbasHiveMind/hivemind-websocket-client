@@ -644,7 +644,7 @@ class AsyncHiveMessageBusClient:
         elif isinstance(message, str):
             try:
                 message = json.loads(message)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
                 # HIVEMIND-MSG-1 §3: a payload a node does not understand is
                 # ignored, and the connection is NOT rejected over it. This
                 # `json.loads` was bare, so a truncated or non-JSON text frame
@@ -674,7 +674,10 @@ class AsyncHiveMessageBusClient:
                 return
             self._handle_hive_protocol(parsed)
         else:
-            assert isinstance(message, dict)
+            if not isinstance(message, dict):
+                LOG.error("dropping a frame that is not a JSON object "
+                          "(HIVEMIND-MSG-1 §3)")
+                return
             self.emitter.emit("message", json.dumps(message, ensure_ascii=False))
             parsed = self._parse_or_drop(message)
             if parsed is None:
@@ -699,7 +702,7 @@ class AsyncHiveMessageBusClient:
         """
         try:
             return HiveMessage.from_wire(frame)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             # Widened from (MalformedWirePayload, json.JSONDecodeError).
             # Both of those are already a ValueError, so this still catches
             # them. It also catches the bare ValueError the constructor
