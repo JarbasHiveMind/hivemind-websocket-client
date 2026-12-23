@@ -423,3 +423,19 @@ def test_the_keys_in_memory_are_bounded(derivation, monkeypatch):
     noise.derive_psk_once(PASSWORD, "x" * (noise._MAX_NODE_ID_LENGTH + 1))
     assert [node_id for _, node_id in noise._derived_psks] == [
         f"node-{n}" for n in range(3, noise._MAX_CACHE_ENTRIES + 3)]
+
+
+@pytest.mark.parametrize("driver_class, error, text", [
+    (_Sync, RuntimeError, "timed out waiting for handshake"),
+    (_Async, RuntimeError, "timed out waiting for handshake"),
+    (_Http, ConnectionRefusedError, "closed the session during the handshake"),
+])
+def test_a_wait_before_connect_has_its_error(start, driver_class, error, text):  # noqa: F811
+    """There is no protocol object before the first connect()."""
+    client = start(driver_class)[1]
+    assert client.client.protocol is None
+    with pytest.raises(error, match=text):
+        if driver_class is _Async:
+            client._run(client.client.wait_for_handshake(0.1, 0)).result(LIMIT)
+        else:
+            client.client.wait_for_handshake(0.1, 0)

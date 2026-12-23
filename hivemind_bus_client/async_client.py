@@ -498,7 +498,7 @@ class AsyncHiveMessageBusClient:
                 )
             if self.handshake_event.is_set():
                 return
-            if self.protocol.deriving_key:
+            if self.protocol is not None and self.protocol.deriving_key:
                 continue  # a slow device is not a server without an answer
             if max_retries is not None and attempts >= max_retries:
                 raise RuntimeError("timed out waiting for handshake")
