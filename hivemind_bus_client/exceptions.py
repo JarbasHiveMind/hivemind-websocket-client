@@ -15,6 +15,10 @@ class UnauthorizedKeyError(HiveMindException):
     """ Invalid Key provided """
 
 
+class InvalidPassword(HiveMindException, ValueError):
+    """The password can not be encoded as UTF-8"""
+
+
 class InvalidCipher(HiveMindException):
     """unknown encryption scheme requested"""
 
@@ -41,6 +45,10 @@ class EncryptionKeyError(WrongEncryptionKey):
 
 class HiveMindConnectionError(ConnectionError, HiveMindException):
     """ Could not connect to the HiveMind"""
+
+
+class HandshakeNotComplete(HiveMindConnectionError, RuntimeError):
+    """ The message was not sent: no session exists to encrypt it """
 
 
 class SecureConnectionFailed(HiveMindConnectionError):

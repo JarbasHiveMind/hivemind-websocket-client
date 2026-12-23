@@ -58,6 +58,8 @@ When the password is correct and hivemind-core has a new key, `forget-server` re
 
 The hub sends `HELLO` and `HANDSHAKE` in cleartext. `HANDSHAKE` lists the hub's highest protocol version and its Noise patterns and suites. The client runs Noise when the hub offers protocol 3 or higher, the client's `max_protocol_version` is 3, the client has a password, and both sides share a pattern and a suite. Else it falls back to the legacy handshake.
 
+In the legacy handshake, the client checks an envelope that the server makes from the password. If the envelope does not agree with the password, the client logs an error and closes the connection. Make sure that the server stores the same password for the access key of the client. The client also refuses a password that is too weak. This check is weaker than the Noise handshake. Use a server with protocol 3 when the client must authenticate the server.
+
 ```mermaid
 flowchart TD
     A[HELLO and HANDSHAKE from the hub, cleartext] --> B{hub offers v3, client max_protocol_version is 3, password set?}
@@ -86,6 +88,8 @@ flowchart TD
 | Static key | `NodeIdentity.noise_key`, made on first use | `identity.py` |
 
 The prologue binds the cleartext negotiation into the handshake. A change to `HELLO` or `HANDSHAKE` on the way makes the handshake fail. A wrong password makes it fail too.
+
+Before the session exists, the client accepts only `HELLO` and `HANDSHAKE`. On any other frame, or on a frame that it cannot read, it logs an error and closes the connection.
 
 After the handshake, the Noise transport encrypts every frame with sequential nonces, `HELLO` included. Set `max_protocol_version=2` on the client to force the legacy handshake.
 
@@ -184,7 +188,20 @@ An application that reads the shared file as a fallback keeps its pins in the sh
 
 ## The PSK cache
 
-argon2id runs with `time_cost=3` and `memory_cost=64 MiB`. On a small board it takes seconds. The result changes only when the password or the hub's `node_id` changes, so the client stores it next to the static key:
+argon2id runs with `time_cost=3` and `memory_cost=64 MiB`. On a small board it takes seconds. The result changes only when the password or the server's `node_id` changes, so the client derives it once and keeps it. The source of the password decides where:
+
+| Password | Where the derived key is |
+| :--- | :--- |
+| Stored in `_identity.json`, for example by `set-identity --password` | In a file next to the static key. A restart does not derive again. |
+| Passed by the caller, and not equal to the stored password | In memory only. A reconnect does not derive again. A restart does. |
+
+For one server, the derived key is as good as the password. `_identity.json` already holds the stored password in clear, with the same owner and the same folder, so the file next to it exposes nothing more. A passed password is on no disk, so its derived key is not on disk either. To keep both off the disk, pass the password to the client and do not store it with `set-identity`.
+
+`KKpsk0` does not remove the need for the derived key. It mixes the key into the first message.
+
+The client compares the password with the one in the identity file. A password that an application sets on the `NodeIdentity` object without `save()` is not in the file, so it counts as a passed password.
+
+The file is next to the static key:
 
 ```text
 unnamed-node_noise.key
@@ -196,6 +213,8 @@ unnamed-node_noise_psks.json
 - The file holds at most 32 entries. A new entry pushes out the oldest.
 - The client ignores a cache file with any group or other permission bit set, a file larger than 1 MiB, and a damaged file. It then derives the key again.
 - When the hub rejects a cached key, the client removes that entry. After a failed `KKpsk0`, the async client removes it in `close()`. The next attempt derives from the current password.
+- A connection with a passed password does not read the entry for that server and access key, and removes it.
+- When the client must remove an entry from a file that it ignores, it deletes the whole file.
 - `set-identity --password` with a changed password deletes the whole file. Without this step, the first connection to each hub fails once before the client removes the stale entry.
 
 ---

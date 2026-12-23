@@ -9,7 +9,21 @@ import zlib
 from typing import Dict, Optional, Union
 
 from hivemind_bus_client.encryption import SupportedEncodings, SupportedCiphers
+from hivemind_bus_client.exceptions import InvalidPassword
 from hivemind_bus_client.message import HiveMessage, HiveMessageType, Message
+
+
+def check_password(password: Optional[Union[str, bytes]]) -> None:
+    """Raise InvalidPassword for a text that is not valid Unicode.
+
+    Python keeps an invalid byte of a command line or an environment variable
+    as a surrogate, which no encoding of the password accepts.
+    """
+    if isinstance(password, str) and any("\ud800" <= c <= "\udfff" for c in password):
+        # not from the UnicodeEncodeError: that one holds the whole password
+        raise InvalidPassword("the password is not valid UTF-8 text. Check the "
+                              "encoding of the terminal, file or environment "
+                              "variable that it comes from, and set it again")
 
 
 def serialize_message(message: Union[HiveMessage, Message, Dict]) -> str:

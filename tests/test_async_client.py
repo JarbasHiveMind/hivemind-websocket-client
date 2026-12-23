@@ -24,6 +24,21 @@ from hivemind_bus_client.async_client import (AsyncHiveMessageBusClient,
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
 
 
+class _OpenSession:
+    """A session that leaves each frame readable, so a test can check it."""
+
+    @staticmethod
+    def encrypt_frame(data):
+        return data
+
+
+def _establish(bus) -> None:
+    bus._ws = AsyncMock()
+    bus.noise_transport = _OpenSession()
+    bus.connected_event.set()
+    bus.handshake_event.set()
+
+
 def _bare_client(**overrides) -> AsyncHiveMessageBusClient:
     """Construct a client without going through identity validation.
 
@@ -183,7 +198,8 @@ class TestOnMessageDispatch(unittest.TestCase):
             "msg_type": HiveMessageType.BUS,
             "payload": {"type": "speak", "data": {"utterance": "hi"}, "context": {}},
         }, ensure_ascii=False)
-        bus.on_message(wire)
+        bus.noise_transport = MagicMock(decrypt_frame=lambda frame: frame.decode())
+        bus.on_message(wire.encode())
 
         self.assertEqual(len(seen_bus), 1)
         self.assertEqual(seen_bus[0].msg_type, "speak")
@@ -192,14 +208,18 @@ class TestOnMessageDispatch(unittest.TestCase):
     def test_dispatches_dict_message_directly(self):
         bus = _bare_client()
         seen = []
-        bus.emitter.on(HiveMessageType.PING, lambda m: seen.append(m))
-        bus.on_message({"msg_type": HiveMessageType.PING})
+        bus.emitter.on(HiveMessageType.HELLO, lambda m: seen.append(m))
+        bus.on_message({"msg_type": HiveMessageType.HELLO, "payload": {}})
         self.assertEqual(len(seen), 1)
 
-    def test_unencryptable_ciphertext_is_ignored(self):
-        bus = _bare_client()
-        # crypto_key None, but ciphertext present → no crash, no dispatch
-        bus.on_message({"ciphertext": "deadbeef", "tag": "x", "nonce": "y"})
+
+@pytest.mark.asyncio
+async def test_unencryptable_ciphertext_ends_the_connection():
+    bus = _bare_client()
+    bus.close_connection = AsyncMock()
+    # crypto_key None, but ciphertext present → no crash, no dispatch
+    bus.on_message({"ciphertext": "deadbeef", "tag": "x", "nonce": "y"})
+    bus.close_connection.assert_called_once()
 
 
 # ---------------------------------------------------------------------------
@@ -209,8 +229,7 @@ class TestOnMessageDispatch(unittest.TestCase):
 @pytest.mark.asyncio
 async def test_emit_wraps_mycroft_into_bus():
     bus = _bare_client()
-    bus._ws = AsyncMock()
-    bus.connected_event.set()
+    _establish(bus)
     await bus.emit(MycroftMessage("speak", {"utterance": "hi"}))
     bus._ws.send.assert_awaited_once()
 
@@ -218,8 +237,7 @@ async def test_emit_wraps_mycroft_into_bus():
 @pytest.mark.asyncio
 async def test_emit_injects_routing_context():
     bus = _bare_client()
-    bus._ws = AsyncMock()
-    bus.connected_event.set()
+    _establish(bus)
 
     sent_calls = []
     async def _capture(payload):
@@ -242,8 +260,7 @@ async def test_emit_does_not_overwrite_caller_supplied_session():
     """A caller (e.g. a telephony bridge) that stamps its own per-call
     session_id/site_id onto the context must see it survive emit()."""
     bus = _bare_client()
-    bus._ws = AsyncMock()
-    bus.connected_event.set()
+    _establish(bus)
 
     sent_calls = []
     async def _capture(payload):
@@ -370,8 +387,7 @@ async def test_close_cancels_receive_task_and_resets_state():
 @pytest.mark.asyncio
 async def test_wait_for_message_via_emitter():
     bus = _bare_client()
-    bus._ws = AsyncMock()
-    bus.connected_event.set()
+    _establish(bus)
 
     async def feed():
         await asyncio.sleep(0.02)
@@ -387,8 +403,7 @@ async def test_wait_for_message_via_emitter():
 @pytest.mark.asyncio
 async def test_wait_for_response_emits_and_returns_matching_reply():
     bus = _bare_client()
-    bus._ws = AsyncMock()
-    bus.connected_event.set()
+    _establish(bus)
 
     query = HiveMessage(HiveMessageType.PING, {"flood_id": "q1"})
 

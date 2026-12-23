@@ -28,11 +28,18 @@ from hivemind_bus_client.message import HiveMessageType
 from test_client import _make_client
 
 
+def _open_session(client):
+    """Give the client a session: decrypting a frame returns its text."""
+    client.noise_transport = MagicMock()
+    client.noise_transport.decrypt_frame.side_effect = lambda frame: frame.decode()
+
+
 class TestAMalformedFrameDoesNotCloseTheConnection(unittest.TestCase):
 
     def setUp(self):
         self.client = _make_client()
         self.client.crypto_key = None
+        _open_session(self.client)
         self.client.handshake_event.set()
         self.client._handle_hive_protocol = MagicMock()
 
@@ -42,7 +49,7 @@ class TestAMalformedFrameDoesNotCloseTheConnection(unittest.TestCase):
         app.sock = MagicMock()
         errors = []
         app.on_error = lambda _a, e: errors.append(e)
-        app._callback(lambda _a, m: self.client.on_message(m), frame)
+        app._callback(lambda _a, m: self.client.on_message(m), frame.encode())
         return errors
 
     def test_an_empty_propagate_payload_is_dropped_and_the_socket_stays_up(self):
@@ -189,6 +196,7 @@ class TestTheOtherTwoDoorsDropTheSameFrames(unittest.TestCase):
         bus.handshake_event.is_set.return_value = True
         bus._handle_hive_protocol = MagicMock()
         bus.emitter = MagicMock()
+        _open_session(bus)
         return bus
 
     def _http_client(self):
@@ -197,6 +205,7 @@ class TestTheOtherTwoDoorsDropTheSameFrames(unittest.TestCase):
         client.crypto_key = None
         client._handle_hive_protocol = MagicMock()
         client.emitter = MagicMock()
+        _open_session(client)
         return client
 
     def test_the_async_door_drops_and_does_not_raise(self):
@@ -223,7 +232,7 @@ class TestTheOtherTwoDoorsDropTheSameFrames(unittest.TestCase):
         bus = self._async_client()
         for frame in self.MALFORMED:
             with self.subTest(frame=frame[:32]):
-                self.assertIsNone(bus.on_message(frame))
+                self.assertIsNone(bus.on_message(frame.encode()))
         bus._handle_hive_protocol.assert_not_called()
 
     def test_the_http_receive_callback_swallows_a_malformed_frame(self):
@@ -231,7 +240,7 @@ class TestTheOtherTwoDoorsDropTheSameFrames(unittest.TestCase):
         client = self._http_client()
         for frame in self.MALFORMED:
             with self.subTest(frame=frame[:32]):
-                self.assertIsNone(client.on_message(frame))
+                self.assertIsNone(client.on_message(frame.encode()))
         client._handle_hive_protocol.assert_not_called()
 
     def test_an_unknown_msg_type_does_not_block_a_later_message_on_either_door(self):
@@ -252,9 +261,9 @@ class TestTheOtherTwoDoorsDropTheSameFrames(unittest.TestCase):
                                                          "data": {}}}})
         for client in (self._async_client(), self._http_client()):
             with self.subTest(client=type(client).__name__):
-                self.assertIsNone(client.on_message(frame))
+                self.assertIsNone(client.on_message(frame.encode()))
                 client._handle_hive_protocol.assert_not_called()
-                client.on_message(good_frame)
+                client.on_message(good_frame.encode())
                 client._handle_hive_protocol.assert_called_once()
                 handled = client._handle_hive_protocol.call_args[0][0]
                 self.assertEqual(handled.msg_type, HiveMessageType.PROPAGATE)
@@ -271,7 +280,7 @@ class TestTheOtherTwoDoorsDropTheSameFrames(unittest.TestCase):
                                                     "data": {}}}})
         for client in (self._async_client(), self._http_client()):
             with self.subTest(client=type(client).__name__):
-                client.on_message(frame)
+                client.on_message(frame.encode())
                 client._handle_hive_protocol.assert_called_once()
                 handled = client._handle_hive_protocol.call_args[0][0]
                 self.assertEqual(handled.msg_type, HiveMessageType.PROPAGATE)

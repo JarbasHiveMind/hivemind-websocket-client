@@ -71,11 +71,11 @@ def test_sync_plaintext_bus_frame_before_the_handshake_is_dropped():
     client._handle_hive_protocol.assert_not_called()
 
 
-def test_sync_without_a_key_plaintext_is_unchanged():
+def test_sync_plaintext_bus_frame_without_a_key_is_dropped():
     client = _make_client()
     client._handle_hive_protocol = MagicMock()
     client.on_message(_bus_frame())
-    client._handle_hive_protocol.assert_called_once()
+    client._handle_hive_protocol.assert_not_called()
 
 
 # --- async websocket client --------------------------------------------------
