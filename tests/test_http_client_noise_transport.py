@@ -37,6 +37,7 @@ def _client(transport=None):
     c.connected = threading.Event(); c.connected.set()
     c.handshake_event = threading.Event()
     c.stopped = threading.Event()
+    c._poll_lock = threading.RLock()
     c._host, c._port = "http://127.0.0.1", 5679
     c._name, c._access_key, c._site_id = "ua", "k", "site"
     c.session_id = "sess"

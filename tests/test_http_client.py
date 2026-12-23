@@ -21,6 +21,7 @@ def _client():
     client.binarize = False
     client.protocol = MagicMock(binarize=False)
     client._name = "http-agent"
+    client._poll_lock = threading.RLock()
     client._access_key = "k"
     client._host = "http://127.0.0.1"
     client._port = 5678

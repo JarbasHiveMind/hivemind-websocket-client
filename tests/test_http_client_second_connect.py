@@ -57,9 +57,7 @@ def connected(start):  # noqa: F811
 
 
 @pytest.mark.parametrize("disconnect", [False, True], ids=["live", "disconnected"])
-@pytest.mark.parametrize("poll_in_flight", [False, pytest.param(True, marks=pytest.mark.xfail(
-    strict=True, raises=ConnectionRefusedError,
-    reason="hivemind-websocket-client#394"))], ids=["idle", "in-flight"])
+@pytest.mark.parametrize("poll_in_flight", [False, True], ids=["idle", "in-flight"])
 def test_a_second_connect_receives_the_offer(connected, monkeypatch, poll_in_flight, disconnect):
     client, connect = connected
     if poll_in_flight:
@@ -70,8 +68,6 @@ def test_a_second_connect_receives_the_offer(connected, monkeypatch, poll_in_fli
     assert client.handshake_event.is_set()
 
 
-@pytest.mark.xfail(strict=True, raises=ConnectionRefusedError,
-                   reason="hivemind-websocket-client#394")
 def test_an_error_of_the_previous_session_does_not_end_the_new_one(connected, monkeypatch):
     client, connect = connected
     get, wait_for_handshake = requests.get, client.wait_for_handshake
