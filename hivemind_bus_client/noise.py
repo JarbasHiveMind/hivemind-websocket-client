@@ -19,7 +19,6 @@ the ``poorman_handshake.noise`` primitive:
 Protocol version 2 and below are untouched: this module is only entered when
 both peers negotiate version 3.
 """
-import functools
 import hashlib
 import json
 import logging
@@ -576,15 +575,6 @@ def clear_cached_psks(key_path: Optional[str]) -> None:
         LOG.debug("could not clear the Noise PSK cache at %s", path)
 
 
-@functools.lru_cache(maxsize=_MAX_CACHE_ENTRIES)
-def _derive_psk_once(password: Union[str, bytes], node_id: str) -> bytes:
-    """``derive_psk``, run once per password and server in this process.
-
-    The password is part of the key, so an entry is never stale.
-    """
-    return derive_psk(password, node_id=node_id)
-
-
 def start_noise_handshake(initiator: bool,
                           pattern: str,
                           suite: str,
@@ -675,9 +665,7 @@ def start_noise_handshake(initiator: bool,
             # older client stored for this server and access key, and derive
             # in memory only
             forget_cached_psk(key_path, node_id, cache_scope)
-            # an oversized node id is not worth keeping in memory either
-            derive = _derive_psk_once if _cacheable_node_id(node_id) else derive_psk
-            psk = derive(password, node_id=node_id)
+            psk = derive_psk_once(password, node_id)
 
     try:
         return NoiseHandShake(
@@ -717,6 +705,7 @@ def derive_psk_once(password: Union[str, bytes], node_id: str) -> bytes:
         psk = derived_psk(password, node_id)
         if psk is None:
             psk = derive_psk(password, node_id=node_id)
+            # an oversized node id is not worth keeping
             if _cacheable_node_id(node_id):
                 while len(_derived_psks) >= _MAX_CACHE_ENTRIES:
                     del _derived_psks[next(iter(_derived_psks))]
