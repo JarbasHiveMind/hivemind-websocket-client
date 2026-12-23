@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.3.13a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.13a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.12a2...1.3.13a1)
+
+**Fixed bugs:**
+
+- a CASCADE with an unexpected payload disconnects the clients that receive it [\#367](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/367)
+
+**Closed issues:**
+
+- A BROADCAST or PROPAGATE with a payload that is not a HiveMessage disconnects the satellite [\#378](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/378)
+- HiveMessage accepts a route that is not a list, and the receiver drops the connection [\#377](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/377)
+
+**Merged pull requests:**
+
+- fix: drop a message with a payload of a wrong type, not the connection [\#388](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/388) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.12a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.12a2) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.12a1...1.3.12a2)
