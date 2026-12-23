@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.12a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.12a2) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.12a1...1.3.12a2)
+
+**Merged pull requests:**
+
+- test: build the encoding error directly [\#398](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/398) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.12a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.12a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.11a1...1.3.12a1)
@@ -380,10 +388,6 @@
 ## [1.1.12a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.12a1) (2026-09-16)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.11a1...1.1.12a1)
-
-**Merged pull requests:**
-
-- fix: settle a waiting QUERY when its connection goes away [\#258](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/258) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.1.11a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.11a1) (2026-09-16)
 
