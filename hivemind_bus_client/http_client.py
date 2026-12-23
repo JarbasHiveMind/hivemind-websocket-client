@@ -124,6 +124,9 @@ class HiveMindHTTPClient(threading.Thread):
                 raise ConnectionRefusedError(
                     "HiveMind closed the session during the handshake")
             if attempts >= max_retries:
+                # a server that keeps this session sends no offer to the
+                # next connect()
+                self.close_connection()
                 raise ConnectionRefusedError(
                     "timed out waiting for HiveMind handshake")
             attempts += 1

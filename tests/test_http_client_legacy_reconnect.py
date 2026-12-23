@@ -84,8 +84,6 @@ def test_an_envelope_for_an_earlier_client_does_not_end_the_connection(client):
     _assert_the_handshake_completes(client)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#396")
 def test_a_connect_that_times_out_ends_the_session_on_the_server(client):
     del client.wait_for_handshake
     with patch.object(client.handshake_event, "wait"), \
