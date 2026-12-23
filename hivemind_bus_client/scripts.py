@@ -1,7 +1,11 @@
 import json
+import logging
 import shlex
+import socket
+import ssl
 import time
 import uuid
+from threading import Event
 
 import click
 from ovos_bus_client import Message
@@ -108,6 +112,53 @@ def identity_set(key: str, password: str, host: str, port: int, siteid: str):
     print(f"identity saved: {identity.IDENTITY_FILE.path}")
 
 
+#: seconds that a server has to answer a TLS handshake
+TLS_TIMEOUT = 10
+
+
+def _check_tls(host: str, port: int) -> None:
+    """Fail when the server at a ``wss://`` address does not speak TLS.
+
+    A server with no TLS waits for the end of an HTTP request and never
+    answers, so without this check the connection attempt has no end.
+    """
+    address = (host.removeprefix("wss://").strip("/[]"), port)
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    try:
+        sock = socket.create_connection(address, timeout=TLS_TIMEOUT)
+    except OSError:
+        return  # no server yet: the client tries again by itself
+    with sock:
+        try:
+            context.wrap_socket(sock, server_hostname=address[0]).close()
+        except OSError as error:
+            raise click.ClickException(
+                f"no TLS connection to {host}:{port} ({error}). If the server "
+                f"has no TLS, use ws:// in place of wss://.") from None
+
+
+def _refusal(reason: str) -> str:
+    """One error line for a server that refused this client."""
+    if "too many failed handshakes" in reason:
+        return ("HiveMind refused this client: too many failed handshakes. "
+                "Check the password, then wait 60 seconds (the default of the "
+                "server) before you try again.")
+    if "forget-server" in reason:
+        return reason
+    return f"{reason}. Check the access key and the password."
+
+
+def _denial(data: dict) -> str:
+    """One line for a message that the server did not accept."""
+    line = f"HiveMind denied '{data['denied_type']}': "
+    if data["code"] == "acl_disallowed_type":
+        return line + ("to allow it, run this on the server: hivemind-core "
+                       f"allow-msg {shlex.quote(data['denied_type'])} <client id>")
+    return line + (data["reason"] or data["code"])
+
+
 @hmclient_cmds.command(help="simple cli interface to inject utterances and print speech", name="terminal")
 @click.option("--key", help="HiveMind access key (default read from identity file)", type=str, default="")
 @click.option("--password", help="HiveMind password (default read from identity file)", type=str, default="")
@@ -129,34 +180,91 @@ def terminal(key: str, password: str, host: str, port: int, siteid: str):
         raise RuntimeError("NodeIdentity not set, please pass key/password/host or "
                            "call 'hivemind-client set-identity'")
 
+    if host.startswith("wss://"):
+        _check_tls(host, port)
     node = HiveMessageBusClient(key, host=host, port=port, password=password,
                                identity=identity)
-    node.connect(FakeBus(), site_id=siteid)
-
-    # node.connected_event.wait()
-    print("== connected to HiveMind")
+    denied = set()
+    errors = set()
+    in_session = Event()
 
     def handle_speak(message: Message):
         utt = message.data["utterance"]
         print("> ", utt)
 
+    def handle_denied(message: Message):
+        denial = message.data["denied_type"], message.data["code"]
+        if denial not in denied:
+            denied.add(denial)
+            print(_denial(message.data))
+
+    def handle_error(error: Exception):
+        if str(error) not in errors:
+            errors.add(str(error))
+            print(f"connection error: {error}")
+
+    def handle_close():
+        if in_session.is_set() and not node.stopping:
+            in_session.clear()
+            print("connection to HiveMind lost, the client connects again by itself")
+
     node.on_mycroft("speak", handle_speak)
+    node.on_mycroft("hive.policy.denied", handle_denied)
+    node.emitter.on("error", handle_error)
+    node.emitter.on("close", handle_close)
 
-    while True:
-        try:
+    # this command prints one line for each fault that the client logs
+    log_level, websocket_log = LOG.level, logging.getLogger("websocket")
+    websocket_level = websocket_log.level
+    LOG.set_level("CRITICAL")
+    websocket_log.setLevel(logging.CRITICAL)
+    try:
+        _connect_terminal(node, siteid)
+        print("== connected to HiveMind")
+        in_session.set()
+        node.emitter.on("auth_rejected", lambda reason: print(
+            f"{_refusal(reason)} Press Enter to stop."))
+        while True:
             utt = input("Utterance:")
-            node.emit_mycroft(
-                Message("recognizer_loop:utterance",
-                        {"utterances": [utt]},
-                        {"destination": "skills"})
-            )
-        except KeyboardInterrupt:
-            break
-        except Exception:
-            LOG.exception("error")
-            break
+            try:
+                node.emit_mycroft(
+                    Message("recognizer_loop:utterance",
+                            {"utterances": [utt]},
+                            {"destination": "skills"})
+                )
+                in_session.set()
+            except (RuntimeError, ValueError):
+                if node._auth_rejected:
+                    raise click.ClickException(
+                        _refusal(node._auth_rejected)) from None
+                print("not sent: there is no connection to HiveMind. Ask "
+                      "again when the client has connected again by itself.")
+    except (KeyboardInterrupt, EOFError):
+        print()
+    except ConnectionRefusedError as refusal:
+        raise click.ClickException(_refusal(str(refusal))) from None
+    finally:
+        node.close()
+        LOG.set_level(log_level)
+        websocket_log.setLevel(websocket_level)
 
-    node.close()
+
+def _connect_terminal(node: HiveMessageBusClient, site_id: str) -> None:
+    """Connect, and wait for a server that is down.
+
+    The waits are bounded because only a bounded wait reports a wrong password.
+    """
+    try:
+        node.connect(FakeBus(), site_id=site_id, handshake_max_retries=1)
+        return
+    except RuntimeError:
+        print(f"no connection to {node.config.host}:{node.config.port} yet, "
+              f"the client continues to try. Press Ctrl+C to stop.")
+    while not node.handshake_event.is_set():
+        try:
+            node.wait_for_handshake(max_retries=1)
+        except RuntimeError:
+            continue
 
 
 @hmclient_cmds.command(help="send a single mycroft message",
