@@ -726,6 +726,23 @@ class TestNoiseKKFallback:
         proto.hm.close_connection.assert_called_once()
         assert _selected_pattern(proto) == "XXpsk2"
 
+    @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception,
+                       reason="hivemind-websocket-client#326")
+    def test_a_password_that_cannot_be_encoded_reaches_the_caller(self):
+        """Python reads a Latin-1 byte of argv as a lone surrogate, and the
+        PSK derivation then raises UnicodeEncodeError, a ValueError. No retry
+        repairs it, so it must not count as an unusable pinned key."""
+        proto = _make_protocol()
+        proto.hm.password = "caf\udce9-horse-battery-staple-92"
+        proto.identity.get_pinned_noise_key.return_value = None
+        proto.identity.noise_key = None
+        proto.internal_protocol = MagicMock(node_id="test-node-id")
+        with pytest.raises(UnicodeEncodeError):
+            proto.start_noise_handshake(
+                {"noise": {"patterns": ["XXpsk2"],
+                           "suites": ["25519_ChaChaPoly_SHA256"]}})
+        proto.hm.close_connection.assert_not_called()
+
     def test_a_start_that_raises_does_not_block_the_next_start(self):
         proto = _make_protocol()
         proto.identity.get_pinned_noise_key.return_value = None
