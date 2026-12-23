@@ -3,7 +3,7 @@
 covers: each error a user of the client or the CLI can see, its cause, and the fix
 source: hivemind_bus_client/scripts.py:test_identity, hivemind_bus_client/client.py:on_close, hivemind_bus_client/identity.py, hivemind_bus_client/protocol.py
 generated: no
-verify: for s in 'could not reach HiveMind within' 'HiveMind refused this identity' 'Check the access key and password' 'does not match "' 'Refusing to mint a new identity' 'refusing to {verb} the shared'; do grep -rqF "$s" hivemind_bus_client/ || exit 1; done
+verify: for s in 'could not reach HiveMind within' 'HiveMind refused this identity' 'Check the access key and password' 'does not match "' 'Refusing to mint a new identity' 'refusing to {verb} the shared' 'refusing the legacy handshake: ' 'password verification failed. The server did not prove ' 'the password of this client is too weak for a server '; do grep -rqF "$s" hivemind_bus_client/ || exit 1; done
 see: contributing.md
 -->
 
@@ -49,6 +49,53 @@ Error: could not reach HiveMind within 10s. Check the host and port in the ident
 With protocol v3, the password is the Noise PSK. A wrong password makes the handshake fail on the client side. `test-identity` then reports a timeout, which tells you to check the host and the port. Check the password too. Issue [#326](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/326) tracks the wrong hint.
 
 Fix: compare the password with the hub (`hivemind-core list-clients`), then run `hivemind-client --app <name> set-identity --password <password>`. That command also clears the PSK cache.
+
+## The client refuses the legacy handshake
+
+A server without protocol 3, for example hivemind-core 4.0.0, uses the legacy handshake. hivemind-core 5.0.0a1 and later always uses protocol 3. The client log shows one of two messages. The first one is about the password that the server stores:
+
+```text
+ERROR - refusing the legacy handshake: password verification failed. The server did not prove that it knows the password of this client. Check the host and port of this client, and that the server stores the same password for its access key
+```
+
+The server stores a different password for the access key, or no password. It is also possible that a different server answers at that address. The second message is about the password of the client:
+
+```text
+ERROR - refusing the legacy handshake: the password of this client is too weak for a server with protocol 2. Set a longer random password for the access key on the server, and the same one on this client
+```
+
+A password is too weak when the `zxcvbn` library estimates less than 40 bits. `Password123!` has 15 bits, and a random password of 32 hexadecimal digits has about 105 bits.
+
+Fix for both messages:
+
+1. Make a password, or use the password of the client when it is not too weak:
+
+   ```bash
+   python3 -c "import secrets; print(secrets.token_hex(16))"
+   ```
+
+2. Store it on the server. On hivemind-core 4.0.0, `add-client` with the access key of a registered client replaces its password. It also replaces the name and the administrator status, so give the same name, and add `--admin True` for an administrator:
+
+   ```bash
+   hivemind-core add-client --name <name> --access-key <key> --password <password>
+   ```
+
+3. Restart hivemind-core.
+4. Store the same password on the client, then restart the client application:
+
+   ```bash
+   hivemind-client --app <name> set-identity --password <password>
+   ```
+
+`connect()` does not give the reason. The result is the same for both messages:
+
+| Client | Default arguments | With `handshake_max_retries` |
+| :--- | :--- | :--- |
+| sync | Reconnects and logs the message each time. `connect()` does not return before a handshake completes. | `RuntimeError: timed out waiting for handshake` |
+| async | Closes the connection and does not reconnect. `connect()` does not return. | `RuntimeError: timed out waiting for handshake` |
+| HTTP | `ConnectionRefusedError: HiveMind closed the session during the handshake` | The same error |
+
+[Security](security.md#the-handshake) tells what the legacy handshake does not protect against.
 
 ## The hub does not answer
 
