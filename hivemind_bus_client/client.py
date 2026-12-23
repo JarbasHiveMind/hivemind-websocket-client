@@ -44,7 +44,8 @@ from hivemind_bus_client.serialization import (
     decode_bitstring,
     get_bitstring,
 )
-from hivemind_bus_client.util import (parse_text_frame, serialize_message,
+from hivemind_bus_client.util import (CLEARTEXT_HANDSHAKE_TYPES, frame_type,
+                                     parse_text_frame, serialize_message,
                                      unencrypted_frame_allowed)
 
 
@@ -945,6 +946,7 @@ class HiveMessageBusClient(OVOSBusClient):
         heard = getattr(self, "_ws_heard", None)
         if heard is not None:
             heard.set()
+        unencrypted = self.noise_transport is None and not self.crypto_key
         if self.noise_transport is not None:
             # protocol v3: every post-handshake message is a Noise transport
             # message; there is no cleartext v3 session (CRYPTO-1 §3.4.5)
@@ -1011,6 +1013,19 @@ class HiveMessageBusClient(OVOSBusClient):
         if isinstance(message, dict) and "ciphertext" in message:
             LOG.error("got encrypted message, but could not decrypt!")
             return
+
+        if unencrypted:
+            # CRYPTO-1 §3.5: before the session exists, accept only HELLO and
+            # HANDSHAKE
+            msg_type = frame_type(message)
+            if msg_type is None:
+                LOG.error("dropping a frame of unknown type before the handshake")
+                return
+            if msg_type not in CLEARTEXT_HANDSHAKE_TYPES:
+                LOG.error(f"refusing an unencrypted {msg_type} message before the "
+                          "handshake, closing connection")
+                self.close_connection()
+                return
 
         if (isinstance(message, HiveMessage) and message.msg_type == HiveMessageType.BINARY):
             self._handle_binary(message)

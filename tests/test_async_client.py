@@ -183,7 +183,8 @@ class TestOnMessageDispatch(unittest.TestCase):
             "msg_type": HiveMessageType.BUS,
             "payload": {"type": "speak", "data": {"utterance": "hi"}, "context": {}},
         }, ensure_ascii=False)
-        bus.on_message(wire)
+        bus.noise_transport = MagicMock(decrypt_frame=lambda frame: frame.decode())
+        bus.on_message(wire.encode())
 
         self.assertEqual(len(seen_bus), 1)
         self.assertEqual(seen_bus[0].msg_type, "speak")
@@ -192,8 +193,8 @@ class TestOnMessageDispatch(unittest.TestCase):
     def test_dispatches_dict_message_directly(self):
         bus = _bare_client()
         seen = []
-        bus.emitter.on(HiveMessageType.PING, lambda m: seen.append(m))
-        bus.on_message({"msg_type": HiveMessageType.PING})
+        bus.emitter.on(HiveMessageType.HELLO, lambda m: seen.append(m))
+        bus.on_message({"msg_type": HiveMessageType.HELLO, "payload": {}})
         self.assertEqual(len(seen), 1)
 
     def test_unencryptable_ciphertext_is_ignored(self):

@@ -56,7 +56,8 @@ from hivemind_bus_client.message import HiveMessage, HiveMessageType
 from hivemind_bus_client.serialization import (BINARY_ENCODABLE_TYPES,
                                                HiveMindBinaryPayloadType,
                                                decode_bitstring, get_bitstring)
-from hivemind_bus_client.util import (parse_text_frame, serialize_message,
+from hivemind_bus_client.util import (CLEARTEXT_HANDSHAKE_TYPES, frame_type,
+                                     parse_text_frame, serialize_message,
                                      unencrypted_frame_allowed)
 
 
@@ -141,6 +142,10 @@ class AsyncHiveMessageBusClient:
     #: Older async clients pinned the server key under its ``node_id``. The
     #: slave protocol checks that pin when there is no host:port pin.
     reads_node_id_pin = True
+
+    # True from a refused cleartext message until the next connection opens:
+    # frames that are already in the receive buffer arrive before the close
+    _refused_cleartext = False
 
     def __init__(self,
                  key: Optional[str] = None,
@@ -363,6 +368,7 @@ class AsyncHiveMessageBusClient:
             self._ws = await websockets.connect(
                 url, ssl=ssl_ctx, **self._websocket_keepalive_options()
             )
+            self._refused_cleartext = False
             if self.protocol is not None:
                 self.protocol.connection_opened()
             self.connected_event.set()
@@ -562,6 +568,9 @@ class AsyncHiveMessageBusClient:
 
     def on_message(self, message):
         """Decode + dispatch a single WS frame. Mirrors the sync client."""
+        if self._refused_cleartext:
+            return
+        unencrypted = self.noise_transport is None and not self.crypto_key
         if self.noise_transport is not None:
             # protocol v3: every post-handshake message is a Noise transport
             # message; there is no cleartext v3 session (CRYPTO-1 §3.4.5)
@@ -622,6 +631,20 @@ class AsyncHiveMessageBusClient:
         if isinstance(message, dict) and "ciphertext" in message:
             LOG.error("got encrypted message, but could not decrypt!")
             return
+
+        if unencrypted:
+            # CRYPTO-1 §3.5: before the session exists, accept only HELLO and
+            # HANDSHAKE
+            msg_type = frame_type(message)
+            if msg_type is None:
+                LOG.error("dropping a frame of unknown type before the handshake")
+                return
+            if msg_type not in CLEARTEXT_HANDSHAKE_TYPES:
+                self._refused_cleartext = True
+                LOG.error(f"refusing an unencrypted {msg_type} message before the "
+                          "handshake, closing connection")
+                asyncio.ensure_future(self.close_connection())
+                return
 
         if isinstance(message, HiveMessage) and message.msg_type == HiveMessageType.BINARY:
             self._handle_binary(message)
