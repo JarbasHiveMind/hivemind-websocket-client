@@ -487,6 +487,10 @@ class AsyncHiveMessageBusClient:
             finally:
                 for pending in (handshake_wait, auth_wait):
                     pending.cancel()
+            if (max_retries is not None and self.protocol is not None
+                    and self.protocol._noise_auth_failure):
+                # as in the sync client: a bounded caller needs the cause
+                raise ConnectionRefusedError(self.protocol._noise_auth_failure)
             if self._auth_rejected:
                 # no number of retries fixes a wrong key or password
                 raise ConnectionRefusedError(

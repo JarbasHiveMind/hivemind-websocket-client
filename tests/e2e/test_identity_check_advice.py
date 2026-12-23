@@ -7,6 +7,7 @@ the access key.
 The last cases use the client itself: a bounded ``connect()`` blames the
 password only when the password is wrong.
 """
+import asyncio
 import json
 import threading
 from unittest.mock import patch
@@ -17,6 +18,7 @@ from json_database import JsonStorage
 from ovos_utils.fakebus import FakeBus
 
 from hivemind_bus_client import noise
+from hivemind_bus_client.async_client import AsyncHiveMessageBusClient
 from hivemind_bus_client.client import HiveMessageBusClient
 from hivemind_bus_client.identity import NodeIdentity
 from hivemind_bus_client.protocol import HiveMindSlaveProtocol
@@ -237,3 +239,56 @@ def test_a_new_connect_forgets_the_wrong_password_of_the_last_one(master, identi
                            handshake_max_retries=1)
     finally:
         client.close()
+
+
+def _async_connect(identity, max_retries):
+    async def connect():
+        client = AsyncHiveMessageBusClient(identity=identity)
+        try:
+            await client.connect(FakeBus(), handshake_max_retries=max_retries)
+        finally:
+            await client.close()
+
+    asyncio.run(asyncio.wait_for(connect(), 60))
+
+
+@pytest.mark.parametrize("max_retries", [0, 1, 4])
+def test_the_async_client_names_a_wrong_password_as_the_sync_client_does(
+        identity, max_retries):
+    identity.password = WRONG_PASSWORD
+    client = HiveMessageBusClient(identity=identity)
+    try:
+        with pytest.raises(ConnectionRefusedError) as sync_error:
+            client.connect(FakeBus(), handshake_max_retries=max_retries)
+    finally:
+        client.close()
+    with pytest.raises(ConnectionRefusedError) as async_error:
+        _async_connect(identity, max_retries)
+    assert "the password is wrong" in str(async_error.value)
+    assert str(async_error.value) == str(sync_error.value)
+
+
+def test_the_async_client_connects_again_after_a_wrong_password(identity):
+    async def connect():
+        client = AsyncHiveMessageBusClient(identity=identity)
+        client.password = WRONG_PASSWORD
+        try:
+            with pytest.raises(ConnectionRefusedError, match="password is wrong"):
+                await client.connect(FakeBus(), handshake_max_retries=1)
+            client.password = PASSWORD
+            await client.connect(FakeBus(), protocol=client.protocol,
+                                 handshake_max_retries=1)
+            assert client.handshake_event.is_set()
+        finally:
+            await client.close()
+
+    asyncio.run(asyncio.wait_for(connect(), 60))
+
+
+def test_a_wait_before_connect_times_out(identity):
+    async def wait():
+        client = AsyncHiveMessageBusClient(identity=identity)
+        with pytest.raises(RuntimeError, match="timed out"):
+            await client.wait_for_handshake(timeout=0.1, max_retries=0)
+
+    asyncio.run(asyncio.wait_for(wait(), 10))

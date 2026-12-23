@@ -87,6 +87,7 @@ def _bare_client(**overrides) -> AsyncHiveMessageBusClient:
     bus.protocol = MagicMock(binarize=False, start_handshake=MagicMock())
     for k, v in overrides.items():
         setattr(bus, k, v)
+    bus.protocol._noise_auth_failure = None
     return bus
 
 
