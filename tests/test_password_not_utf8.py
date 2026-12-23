@@ -135,7 +135,7 @@ def test_a_bad_stored_password_can_be_replaced(identity):
 
 def test_on_error_does_not_log_the_text_of_an_encoding_error():
     with pytest.raises(UnicodeEncodeError) as caught:
-        PASSWORD.encode()
+        PASSWORD.encode("utf-8")
     client = HiveMessageBusClient.__new__(HiveMessageBusClient)
     with patch.object(client, "_clear_connection_state"), \
             patch.object(client, "emitter", create=True), \
