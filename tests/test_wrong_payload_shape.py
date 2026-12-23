@@ -202,6 +202,24 @@ def test_a_message_too_deep_to_deliver_is_dropped(session):
     check_kept(client, heard, warnings)
 
 
+@pytest.mark.parametrize("session", ["http"], indirect=True)
+def test_no_depth_near_the_decoder_limit_ends_the_http_session(session):
+    client, heard, _ = session
+
+    # Python 3.11 reads a few depths here that the HTTP client cannot deliver;
+    # which ones depends on the stack under the call
+    for depth in range(850, 1000):
+        deep = "[" * depth + "]" * depth
+        receive_text(client, '{"msg_type": "bus", "payload": '
+                             '{"type": "speak", "data": {"a": %s}}}' % deep)
+        receive_text(client, '{"msg_type": "bus", "payload": {"type": "speak"}, '
+                             '"metadata": {"a": %s}}' % deep)
+
+    heard.clear()
+    receive(client, BUS)
+    assert len(heard) == 1
+
+
 @pytest.mark.parametrize("msg_type", ["broadcast", "propagate", "cascade", "ping", "bus"])
 def test_the_application_does_not_get_a_message_it_cannot_read(session, msg_type):
     client, heard, warnings = session
