@@ -175,6 +175,11 @@ sequenceDiagram
     Client-->>App: wait_for_mycroft("speak") returns the BUS message
 ```
 
+No application message leaves the client before the handshake completes. A call to `emit()` on an open connection waits up to 10 seconds for the handshake, then raises `HandshakeNotComplete` (`hivemind_bus_client.exceptions`), which is a `RuntimeError` and a `ConnectionError`. The client did not send that message. The same rule applies after a reconnect. The sync client does not wait for the full time in two cases:
+
+- On a thread that runs an event loop, it waits 0.05 seconds, because a longer wait stops the loop.
+- In a callback on the receive thread, for example a `HELLO` handler, it raises at once, because that thread must process the handshake. When the callback does not catch the error, the client logs it and the connection continues.
+
 ## Reference
 
 Constructor arguments of `HiveMessageBusClient` (`hivemind_bus_client/client.py`). A `None` credential comes from the identity.

@@ -1,6 +1,7 @@
 """Tests for hivemind_bus_client.http_client — HiveMindHTTPClient.emit()
 context injection, without any real HTTP traffic.
 """
+import threading
 from unittest.mock import MagicMock, patch
 
 from ovos_bus_client.message import Message as MycroftMessage
@@ -27,11 +28,20 @@ def _client():
     return client
 
 
+def _establish(client):
+    """Give the client a session that leaves each frame readable."""
+    client.noise_transport = MagicMock(
+        send_message=lambda data, send, **_: send(data.encode()))
+    client.handshake_event = threading.Event()
+    client.handshake_event.set()
+
+
 def _emit_and_capture_context(client, message):
     """The HTTP client's emit() rebuilds the wire HiveMessage from a plain
     dict, so the caller's original Message object is never mutated in
     place - the routing context has to be read back off the payload that
     was actually about to be serialized and sent."""
+    _establish(client)
     with patch("hivemind_bus_client.http_client.serialize_message") as ser, \
             patch("hivemind_bus_client.http_client.requests.post") as post:
         ser.return_value = "{}"
@@ -77,7 +87,6 @@ class TestEmitRespectsCallerSession:
 # transport hardening
 # ---------------------------------------------------------------------------
 import inspect
-import threading
 
 import pytest
 
@@ -136,6 +145,7 @@ class TestRequestsCarryTimeout:
 
     def test_emit_passes_timeout(self):
         client = _client()
+        _establish(client)
         message = MycroftMessage("speak", {"utterance": "hi"})
         with patch("hivemind_bus_client.http_client.serialize_message",
                    return_value="{}"), \
