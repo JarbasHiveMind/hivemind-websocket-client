@@ -1,0 +1,239 @@
+"""``hivemind-client test-identity`` names the credential that is wrong.
+
+Each case runs the command against a real hub. A wrong password used to read
+as an unreachable hub, and a changed hub key used to come with advice about
+the access key.
+
+The last cases use the client itself: a bounded ``connect()`` blames the
+password only when the password is wrong.
+"""
+import json
+import threading
+from unittest.mock import patch
+
+import pytest
+from click.testing import CliRunner
+from json_database import JsonStorage
+from ovos_utils.fakebus import FakeBus
+
+from hivemind_bus_client import noise
+from hivemind_bus_client.client import HiveMessageBusClient
+from hivemind_bus_client.identity import NodeIdentity
+from hivemind_bus_client.protocol import HiveMindSlaveProtocol
+from hivemind_bus_client.scripts import hmclient_cmds
+from hivescope import TopologyBuilder
+
+KEY = "advice-key"
+PASSWORD = "right-horse-battery-staple-92"
+WRONG_PASSWORD = "wrong-horse-battery-staple-93"
+# the X25519 base point: a valid public key that no hub in these tests holds
+OTHER_HUB_KEY = "09" + "00" * 31
+KEY_ADVICE = "Check the access key and password"
+
+
+@pytest.fixture
+def master():
+    b = TopologyBuilder()
+    m = b.add_master("M0", use_loopback=True)
+    m.register_satellite(KEY, password=PASSWORD)
+    b.start_all()
+    try:
+        yield m
+    finally:
+        b.stop_all()
+
+
+@pytest.fixture
+def identity(tmp_path, master):
+    host, port = master.network_protocol.url.replace("ws://", "").rstrip("/").split(":")
+    identity = NodeIdentity(identity_file=JsonStorage(str(tmp_path / "node.json")))
+    identity.access_key = KEY
+    identity.password = PASSWORD
+    identity.default_master = f"ws://{host}"
+    identity.default_port = int(port)
+    identity.name = "advice-node"
+    identity.noise_key = str(tmp_path / "node.key")
+    # only the PSK of a saved password goes to the PSK cache file
+    identity.save()
+    return identity
+
+
+def _run_test_identity(identity, timeout=10):
+    with patch("hivemind_bus_client.scripts._node_identity", return_value=identity):
+        return CliRunner().invoke(hmclient_cmds,
+                                  ["test-identity", "--timeout", str(timeout)])
+
+
+def _pin_id(identity):
+    host = identity.default_master.replace("ws://", "")
+    return f"{host}:{identity.default_port}"
+
+
+def _assert_names_the_password(result):
+    assert result.exit_code == 1
+    assert "password is wrong" in result.output
+    assert "could not reach HiveMind" not in result.output
+    assert "Traceback" not in result.output
+
+
+def test_a_wrong_password_is_named(identity):
+    identity.password = WRONG_PASSWORD
+    _assert_names_the_password(_run_test_identity(identity))
+
+
+def test_a_wrong_password_is_named_with_the_default_timeout(identity):
+    """The hub refuses a node after a few failed handshakes, with a reason
+    that does not mention the password. The command stops before that."""
+    identity.password = WRONG_PASSWORD
+    result = _run_test_identity(identity, timeout=30)
+    _assert_names_the_password(result)
+    assert "too many failed handshakes" not in result.output
+
+
+def test_a_wrong_password_is_named_when_the_hub_key_is_pinned(tmp_path, identity):
+    """With a pinned key the first attempt is KKpsk0, which the hub closes."""
+    assert _run_test_identity(identity).exit_code == 0
+    assert identity.get_pinned_noise_key(_pin_id(identity))
+    identity.password = WRONG_PASSWORD
+    identity.save()
+    (tmp_path / "node_psks.json").unlink()
+    _assert_names_the_password(_run_test_identity(identity))
+
+
+def test_a_changed_hub_key_gets_only_the_forget_server_advice(identity):
+    identity.pin_noise_key(_pin_id(identity), OTHER_HUB_KEY)
+    result = _run_test_identity(identity)
+    assert result.exit_code == 1
+    assert "hivemind-client forget-server" in result.output
+    assert KEY_ADVICE not in result.output
+
+
+def test_a_refused_access_key_keeps_the_key_advice(identity):
+    identity.access_key = "unknown-key"
+    result = _run_test_identity(identity)
+    assert result.exit_code == 1
+    assert "invalid api key" in result.output
+    assert KEY_ADVICE in result.output
+
+
+def test_a_stale_cached_psk_is_not_reported_as_a_wrong_password(tmp_path, identity):
+    """A cached PSK of an earlier password fails one handshake. The next one
+    derives the PSK from the stored password, and that one counts."""
+    assert _run_test_identity(identity).exit_code == 0
+    identity.forget_noise_key(_pin_id(identity))
+    cache_file = tmp_path / "node_psks.json"
+    good_cache = json.loads(cache_file.read_text())
+    cache_file.write_text(json.dumps({entry: "01" * 32 for entry in good_cache}))
+
+    result = _run_test_identity(identity)
+
+    assert result.exit_code == 0, result.output
+    assert "successfully connected" in result.output
+    assert json.loads(cache_file.read_text()) == good_cache
+
+
+def test_a_retry_during_a_slow_derivation_keeps_the_first_handshake(identity):
+    """argon2id can take longer than the 5 s retry of ``wait_for_handshake``.
+    A second handshake started then cannot read the reply to the first one,
+    and a right password looks wrong.
+
+    The events fix the order: derivation 1 starts, the retry runs, message 1
+    goes out, and the reply to it is read before a message of the retry.
+    """
+    first_derivation = threading.Event()
+    second_derivation = threading.Event()
+    first_message_sent = threading.Event()
+    retry_settled = threading.Event()
+    reply_read = threading.Event()
+    retry_threads = set()
+    derive_psk = noise.derive_psk
+    start_handshake = HiveMindSlaveProtocol.start_handshake
+    start_noise = HiveMindSlaveProtocol.start_noise_handshake
+    receive_noise = HiveMindSlaveProtocol.receive_noise_handshake
+    emit = HiveMindSlaveProtocol._emit
+
+    def slow_derive(*args, **kwargs):
+        if not first_derivation.is_set():
+            first_derivation.set()
+            while not (second_derivation.is_set() or retry_settled.wait(0.05)):
+                pass
+        else:
+            second_derivation.set()
+            first_message_sent.wait(20)
+        return derive_psk(*args, **kwargs)
+
+    def retry(self):
+        if not first_derivation.is_set():
+            return start_handshake(self)
+        retry_threads.add(threading.get_ident())
+        start_handshake(self)
+        retry_settled.set()
+
+    def start(self, payload):
+        start_noise(self, payload)
+        first_message_sent.set()
+
+    def hold_the_retry_message(self, message):
+        if threading.get_ident() in retry_threads:
+            retry_settled.set()
+            reply_read.wait(20)
+        emit(self, message)
+
+    def receive(self, payload):
+        retry_settled.wait(20)
+        receive_noise(self, payload)
+        reply_read.set()
+
+    client = HiveMessageBusClient(identity=identity)
+    with patch.object(noise, "derive_psk", slow_derive), \
+            patch.object(HiveMindSlaveProtocol, "start_handshake", retry), \
+            patch.object(HiveMindSlaveProtocol, "start_noise_handshake", start), \
+            patch.object(HiveMindSlaveProtocol, "_emit", hold_the_retry_message), \
+            patch.object(HiveMindSlaveProtocol, "receive_noise_handshake", receive):
+        try:
+            client.connect(FakeBus(), handshake_max_retries=4)
+        except ConnectionRefusedError as error:
+            raise AssertionError(f"a right password was refused: {error}") from error
+        else:
+            # a quick reconnect can hide the failure, so count the starts too
+            assert retry_threads, "the retry did not run during the derivation"
+            assert not second_derivation.is_set()
+        finally:
+            client.close()
+
+
+def test_an_outage_after_a_recovery_is_not_a_wrong_password(master, identity):
+    """The client recovers from a wrong password when the password is
+    corrected. A later outage is an outage, not a wrong password."""
+    identity.password = WRONG_PASSWORD
+    client = HiveMessageBusClient(identity=identity)
+    try:
+        with pytest.raises(ConnectionRefusedError, match="password is wrong"):
+            client.connect(FakeBus(), handshake_max_retries=4)
+        client.password = PASSWORD
+        assert client.handshake_event.wait(40)
+
+        master.network_protocol.stop()
+        client.close_connection()
+        with pytest.raises(RuntimeError, match="timed out"):
+            client.wait_for_handshake(timeout=1, max_retries=1)
+    finally:
+        client.close()
+
+
+def test_a_new_connect_forgets_the_wrong_password_of_the_last_one(master, identity):
+    """A caller can give the same protocol object to a second ``connect()``.
+    That connect has the right password and no server, so it times out."""
+    identity.password = WRONG_PASSWORD
+    client = HiveMessageBusClient(identity=identity)
+    try:
+        with pytest.raises(ConnectionRefusedError, match="password is wrong"):
+            client.connect(FakeBus(), handshake_max_retries=4)
+        client.close()
+        master.network_protocol.stop()
+        client.password = PASSWORD
+        with pytest.raises(RuntimeError, match="timed out"):
+            client.connect(FakeBus(), protocol=client.protocol,
+                           handshake_max_retries=1)
+    finally:
+        client.close()
