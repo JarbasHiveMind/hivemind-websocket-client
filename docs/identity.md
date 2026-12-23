@@ -58,7 +58,7 @@ config/hivemind/docs-sat/
 ├── _identity.json             credentials, public key, pinned server keys
 ├── HiveMindComs.pem           RSA private key, made by set-identity or reset-pgp
 ├── unnamed-node_noise.key     Noise static X25519 private key
-└── unnamed-node_noise_psks.json   Noise PSK cache, see security.md
+└── unnamed-node_noise_psks.json   Noise PSK cache of the stored password, see security.md
 ```
 
 The Noise key file is named after `name` in the identity. With no `name`, the name is `unnamed-node`. The key paths in `_identity.json` are relative to the identity file, so you can move the folder to another home directory.
@@ -78,7 +78,7 @@ The Noise key file is named after `name` in the identity. With no `name`, the na
 | `pinned_noise_keys` | first handshake | Server Noise keys, see [Security](security.md#server-key-pinning) |
 | `trusted_keys` | `add_trusted_key()` | Peers whose PROPAGATE, CASCADE and INTERCOM messages reach the bus |
 
-The client reads the credentials from the identity only as a fallback. It never writes credentials back to the identity.
+The client reads the credentials from the identity only as a fallback. It never writes credentials back to the identity, and it keeps the Noise PSK of a passed password in memory only.
 
 ## The shared file
 

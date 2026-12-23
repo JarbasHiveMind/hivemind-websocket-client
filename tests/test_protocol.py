@@ -2,7 +2,9 @@
 import time
 from unittest.mock import MagicMock, patch
 import pytest
+from cryptography.exceptions import InvalidTag
 
+from hivemind_bus_client.exceptions import InvalidPassword
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
 from hivemind_bus_client.protocol import CascadeAggregator, HiveMindSlaveProtocol
 from hivemind_bus_client.hive_map import HiveMapper, NodeInfo
@@ -92,6 +94,28 @@ class TestConnectionState:
         assert proto._server_hello_payload is None
         assert proto._server_handshake_payload is None
         assert proto.internal_protocol.node_id == ""
+
+    @patch("hivemind_bus_client.protocol.HandShake")
+    def test_a_start_that_outlives_its_connection_is_discarded(self, _handshake_cls):
+        """The PSK derivation is slow, and the socket can be replaced while it
+        runs. Its message 1 is bound to the offer of the closed socket."""
+        proto = _make_protocol()
+        proto.internal_protocol = MagicMock(node_id="test-node-id")
+        proto._emit = MagicMock()
+        payload = {"noise": {"patterns": ["XXpsk2"],
+                             "suites": ["25519_ChaChaPoly_SHA256"]}}
+
+        def replace_the_connection(**_kwargs):
+            proto.reset_connection_state()
+            return MagicMock(write_message=MagicMock(return_value=b"m1"))
+
+        with patch("hivemind_bus_client.protocol.start_noise_handshake",
+                   side_effect=replace_the_connection), \
+                patch("hivemind_bus_client.protocol.build_prologue", return_value=b""):
+            proto.start_noise_handshake(payload)
+
+        proto._emit.assert_not_called()
+        assert proto.noise_handshake is None
 
 
 class TestHandshakeAfterNoiseEstablished:
@@ -350,16 +374,18 @@ class TestHandleQuery:
 
         with patch.object(proto, 'handle_intercom') as mock_intercom:
             proto.handle_query(query_msg)
-            mock_intercom.assert_called_once_with(query_msg)
+            mock_intercom.assert_called_once()
+            assert mock_intercom.call_args[0][0].msg_type == HiveMessageType.INTERCOM
 
-    def test_invalid_inner_type_raises(self):
-        """QUERY with non-BUS/INTERCOM inner payload should raise AssertionError."""
+    def test_invalid_inner_type_is_dropped(self):
+        """QUERY with non-BUS/INTERCOM inner payload is ignored."""
         proto = self._make_protocol_with_bus()
         inner = HiveMessage(HiveMessageType.PING, {"flood_id": "x"})
         query_msg = HiveMessage(HiveMessageType.QUERY, payload=inner)
 
-        with pytest.raises(AssertionError):
+        with patch.object(proto, 'handle_bus') as mock_bus:
             proto.handle_query(query_msg)
+        mock_bus.assert_not_called()
 
 
 def _make_cascade_msg(utterance: str = "hello") -> HiveMessage:
@@ -514,14 +540,15 @@ class TestHandleCascade:
             proto.handle_cascade(_make_cascade_msg("two"))
             mock_bus.assert_called_once()  # resolved immediately
 
-    def test_invalid_inner_type_raises(self):
-        """CASCADE with non-BUS/INTERCOM inner payload should raise AssertionError."""
+    def test_invalid_inner_type_is_dropped(self):
+        """CASCADE with a non-BUS inner payload is ignored."""
         proto = self._make_protocol_with_bus()
         inner = HiveMessage(HiveMessageType.PING, {"flood_id": "x"})
         cascade_msg = HiveMessage(HiveMessageType.CASCADE, payload=inner)
 
-        with pytest.raises(AssertionError):
-            proto.handle_cascade(cascade_msg)
+        proto.handle_cascade(cascade_msg)
+
+        assert proto.cascade_aggregator is None
 
 
 class TestHandlePropagate:
@@ -639,7 +666,80 @@ class TestNoiseKKFallback:
             transport_cls.return_value.remote_static_key = b"pinned-key"
             proto.receive_noise_handshake(message.payload)
         assert proto.hm.noise_transport is not None
+        with patch("hivemind_bus_client.protocol.HandShake"):
+            proto.reset_connection_state()  # the next attempt is a new connection
         assert _selected_pattern(proto) == "KKpsk0"
+
+    def test_an_unusable_pin_drops_the_connection_and_retries_with_xx(self):
+        """A pin that is not a valid public key makes message 1 raise
+        ValueError. ``wait_for_handshake`` ignores a ValueError, so on that
+        thread only a dropped connection leads to the XXpsk2 attempt."""
+        proto = _make_protocol()
+        proto.hm.config.host = "hive.example"
+        proto.hm.config.port = 5678
+        proto.identity.get_pinned_noise_key.return_value = "00" * 32
+        proto.internal_protocol = MagicMock(node_id="test-node-id")
+        proto._emit = MagicMock()
+        proto.hm.close_connection.side_effect = proto.reset_connection_state
+        payload = {"noise": {"patterns": ["KKpsk0", "XXpsk2"],
+                             "suites": ["25519_ChaChaPoly_SHA256"]}}
+        with patch("hivemind_bus_client.protocol.start_noise_handshake") as start, \
+                patch("hivemind_bus_client.protocol.build_prologue", return_value=b""), \
+                patch("hivemind_bus_client.protocol.HandShake"):
+            start.return_value.write_message.side_effect = ValueError("bad key")
+            proto.start_noise_handshake(payload)
+        proto._emit.assert_not_called()
+        proto.hm.close_connection.assert_called_once()
+        assert _selected_pattern(proto) == "XXpsk2"
+
+    def test_a_password_that_cannot_be_encoded_reaches_the_caller(self):
+        """Python reads a Latin-1 byte of argv as a lone surrogate, and the
+        Noise start then raises InvalidPassword, a ValueError. No retry
+        repairs it, so it must not count as an unusable pinned key."""
+        proto = _make_protocol()
+        proto.hm.password = "caf\udce9-horse-battery-staple-92"
+        proto.identity.get_pinned_noise_key.return_value = None
+        proto.identity.noise_key = None
+        proto.internal_protocol = MagicMock(node_id="test-node-id")
+        with pytest.raises(InvalidPassword):
+            proto.start_noise_handshake(
+                {"noise": {"patterns": ["XXpsk2"],
+                           "suites": ["25519_ChaChaPoly_SHA256"]}})
+        proto.hm.close_connection.assert_not_called()
+
+    def test_a_start_that_raises_does_not_block_the_next_start(self):
+        proto = _make_protocol()
+        proto.identity.get_pinned_noise_key.return_value = None
+        proto.identity._password_on_disk.return_value = proto.hm.password
+        with patch("hivemind_bus_client.protocol.load_cached_psk",
+                   side_effect=OSError("disk")):
+            proto.identity.noise_key = "node.key"
+            proto.hm.key = "access-key"
+            proto.internal_protocol = MagicMock(node_id="test-node-id")
+            with pytest.raises(OSError):
+                proto.start_noise_handshake(
+                    {"noise": {"patterns": ["XXpsk2"],
+                               "suites": ["25519_ChaChaPoly_SHA256"]}})
+        assert _selected_pattern(proto) == "XXpsk2"
+
+    @pytest.mark.parametrize("saved", [True, False])
+    def test_only_a_saved_password_can_have_a_stale_psk(self, saved):
+        """A PSK file from an earlier password excuses one failure of the
+        saved password. A password that is not saved does not use that file,
+        so its first failure names the password."""
+        proto = _make_protocol()
+        proto.identity.get_pinned_noise_key.return_value = None
+        proto.identity.noise_key = "node.key"
+        proto.identity._password_on_disk.return_value = (
+            proto.hm.password if saved else "another-horse-battery-staple-93")
+        proto.hm.key = "access-key"
+        with patch("hivemind_bus_client.protocol.load_cached_psk",
+                   return_value=b"\x01" * 32):
+            assert _selected_pattern(proto) == "XXpsk2"
+        proto.noise_handshake.read_message.side_effect = InvalidTag
+        with patch("hivemind_bus_client.protocol.forget_cached_psk"):
+            proto.receive_noise_handshake({"noise": {"msg": "00"}})
+        assert (proto._noise_auth_failure is None) == saved
 
     def test_a_failed_xx_is_not_a_failed_kk(self):
         proto, message = self._protocol_failing_handshake("XXpsk2", b"pinned-key")
