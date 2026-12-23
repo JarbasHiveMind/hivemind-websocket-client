@@ -72,7 +72,7 @@ The Noise key file is named after `name` in the identity. With no `name`, the na
 | `default_master` | `set-identity --host` | Hub URL, `ws://` is added when the scheme is missing |
 | `default_port` | `set-identity --port` | Hub port, 5678 when not given |
 | `site_id` | `set-identity --siteid` | Site of the node in `message.context` |
-| `public_key`, `secret_key` | `set-identity`, `reset-pgp` | RSA key pair for INTERCOM and the legacy handshake |
+| `public_key`, `secret_key` | `set-identity`, `reset-pgp` | RSA key pair for INTERCOM. The client sends the public key to the server |
 | `name` | your code | Node label, and the stem of the Noise key file name |
 | `noise_key` | your code | Path of the Noise static key, when not the default |
 | `pinned_noise_keys` | first handshake | Server Noise keys, see [Security](security.md#server-key-pinning) |
