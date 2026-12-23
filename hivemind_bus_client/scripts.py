@@ -17,6 +17,9 @@ from json_database import JsonConfigXDG
 from ovos_utils.xdg_utils import xdg_config_home
 LOG.set_level("ERROR")
 
+# ends the text of an InvalidPassword
+_SET_PASSWORD = " with 'hivemind-client set-identity --password'."
+
 
 @click.group()
 @click.option("--app", help="application name: use the identity in "
@@ -67,11 +70,11 @@ def _node_identity(shared_fallback: bool = True) -> NodeIdentity:
 def identity_set(key: str, password: str, host: str, port: int, siteid: str):
     if not key and not password and not siteid and not host and not port:
         raise ValueError("please set at least one of key/password/siteid/host/port")
-    try:
-        check_password(password)
-    except InvalidPassword as error:
-        raise click.BadParameter(str(error), param_hint="--password") from None
     identity = _node_identity(shared_fallback=False)
+    try:
+        check_password(password or identity.password)
+    except InvalidPassword as error:
+        raise click.UsageError(f"{error}{_SET_PASSWORD}") from None
     if password and password != identity.password:
         # every cached Noise PSK was derived from the old password
         clear_cached_psks(identity.noise_key)
@@ -283,7 +286,10 @@ def propagate(key: str, password: str, host: str, port: int, siteid: str, msg: s
                        name="test-identity")
 @click.option("--timeout", help="seconds to wait before giving up", type=float, default=30.0)
 def test_identity(timeout: float):
-    node = HiveMessageBusClient(identity=_node_identity())
+    try:
+        node = HiveMessageBusClient(identity=_node_identity())
+    except InvalidPassword as error:
+        raise click.ClickException(f"{error}{_SET_PASSWORD}") from None
 
     # Bounded on purpose. connect() defaults to retrying the handshake
     # forever, so a refused identity used to hang here indefinitely while the

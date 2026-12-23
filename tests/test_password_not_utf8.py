@@ -102,6 +102,30 @@ def test_set_identity_stores_nothing(identity):
     assert identity.password == GOOD
 
 
+@pytest.mark.parametrize("command", [["test-identity"], ["set-identity", "--siteid", "s"]],
+                         ids=lambda command: command[0])
+def test_a_command_with_a_bad_stored_password_says_what_to_do(command, identity):
+    identity.IDENTITY_FILE["password"] = PASSWORD
+    with patch.object(scripts, "NodeIdentity", return_value=identity):
+        result = CliRunner().invoke(scripts.hmclient_cmds, command)
+    assert isinstance(result.exception, SystemExit)  # no traceback
+    assert "set it again with 'hivemind-client set-identity --password'" in \
+        " ".join(result.output.split())
+    assert SECRET not in result.output
+
+
+def test_a_bad_stored_password_can_be_replaced(identity):
+    identity.IDENTITY_FILE["password"] = PASSWORD
+    identity.public_key = "pub"
+    with patch.object(scripts, "NodeIdentity", return_value=identity), \
+            patch.object(scripts, "clear_cached_psks"):
+        result = CliRunner().invoke(
+            scripts.hmclient_cmds, ["set-identity", "--password", GOOD])
+    assert result.exit_code == 0, result.output
+    identity.reload()
+    assert identity.password == GOOD
+
+
 def test_on_error_does_not_log_the_text_of_an_encoding_error():
     with pytest.raises(UnicodeEncodeError) as caught:
         derive_psk(PASSWORD, "node")
