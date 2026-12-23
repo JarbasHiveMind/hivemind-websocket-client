@@ -1,4 +1,5 @@
 import json
+import shlex
 import time
 import uuid
 
@@ -18,7 +19,24 @@ from ovos_utils.xdg_utils import xdg_config_home
 LOG.set_level("ERROR")
 
 
-@click.group()
+class _Commands(click.Group):
+    """Ends each command with a short error for a password that is not usable."""
+
+    def invoke(self, ctx):
+        try:
+            return super().invoke(ctx)
+        except InvalidPassword as error:
+            command = "hivemind-client"
+            if ctx.params["app"]:
+                command += f" --app {shlex.quote(ctx.params['app'])}"
+            elif ctx.params["shared"]:
+                command += " --shared"
+            raise click.ClickException(
+                f"{error}. To replace the stored password, use "
+                f"\"{command} set-identity --password\".") from None
+
+
+@click.group(cls=_Commands)
 @click.option("--app", help="application name: use the identity in "
                             "~/.config/hivemind/<app>/ instead of the shared "
                             "~/.config/hivemind/_identity.json",
@@ -67,11 +85,8 @@ def _node_identity(shared_fallback: bool = True) -> NodeIdentity:
 def identity_set(key: str, password: str, host: str, port: int, siteid: str):
     if not key and not password and not siteid and not host and not port:
         raise ValueError("please set at least one of key/password/siteid/host/port")
-    try:
-        check_password(password)
-    except InvalidPassword as error:
-        raise click.BadParameter(str(error), param_hint="--password") from None
     identity = _node_identity(shared_fallback=False)
+    check_password(password or identity.password)
     if password and password != identity.password:
         # every cached Noise PSK was derived from the old password
         clear_cached_psks(identity.noise_key)

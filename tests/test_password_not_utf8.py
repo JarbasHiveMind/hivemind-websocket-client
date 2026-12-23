@@ -94,10 +94,41 @@ def test_set_identity_stores_nothing(identity):
             patch.object(scripts, "clear_cached_psks") as clear:
         result = CliRunner().invoke(
             scripts.hmclient_cmds, ["set-identity", "--password", PASSWORD])
-    assert result.exit_code == 2
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)  # no traceback
     assert "not valid UTF-8" in result.output
     assert SECRET not in result.output
     clear.assert_not_called()
+    identity.reload()
+    assert identity.password == GOOD
+
+
+@pytest.mark.parametrize("option, hint", [
+    ([], ""), (["--app", "my sat"], "--app 'my sat' "), (["--shared"], "--shared ")],
+    ids=["no-option", "app", "shared"])
+@pytest.mark.parametrize("command", [
+    ["test-identity"], ["set-identity", "--siteid", "s"], ["terminal"],
+    ["send-mycroft", "--msg", "speak", "--payload", "{}"],
+    ["escalate", "--msg", "speak", "--payload", "{}"],
+    ["propagate", "--msg", "speak", "--payload", "{}"], ["ping"]],
+    ids=lambda command: command[0])
+def test_a_command_with_a_bad_stored_password_says_what_to_do(command, option, hint, identity):
+    identity.IDENTITY_FILE["password"] = PASSWORD
+    with patch.object(scripts, "NodeIdentity", return_value=identity):
+        result = CliRunner().invoke(scripts.hmclient_cmds, option + command)
+    assert isinstance(result.exception, SystemExit)  # no traceback
+    assert f'"hivemind-client {hint}set-identity --password"' in result.output
+    assert SECRET not in result.output
+
+
+def test_a_bad_stored_password_can_be_replaced(identity):
+    identity.IDENTITY_FILE["password"] = PASSWORD
+    identity.public_key = "pub"
+    with patch.object(scripts, "NodeIdentity", return_value=identity), \
+            patch.object(scripts, "clear_cached_psks"):
+        result = CliRunner().invoke(
+            scripts.hmclient_cmds, ["set-identity", "--password", GOOD])
+    assert result.exit_code == 0, result.output
     identity.reload()
     assert identity.password == GOOD
 

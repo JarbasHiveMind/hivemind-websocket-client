@@ -52,7 +52,7 @@ from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
 from hivemind_bus_client.noise import NoiseTransportFailed
 from hivemind_bus_client.exceptions import HandshakeNotComplete, MetadataTooLarge
 from hivemind_bus_client.keepalive import websocket_keepalive_options
-from hivemind_bus_client.message import HiveMessage, HiveMessageType
+from hivemind_bus_client.message import HiveMessage, HiveMessageType, shape_error
 from hivemind_bus_client.serialization import (BINARY_ENCODABLE_TYPES,
                                                HiveMindBinaryPayloadType,
                                                decode_bitstring, get_bitstring,
@@ -104,8 +104,12 @@ class AsyncHiveMessageWaiter:
         except asyncio.TimeoutError:
             pass
         finally:
-            self.bus.remove(self.msg_type, self._handler)
+            self.cancel()
         return self.received_msg
+
+    def cancel(self):
+        """Stop listening. Call it when ``wait()`` will not be called."""
+        self.bus.remove(self.msg_type, self._handler)
 
 
 class AsyncHivePayloadWaiter(AsyncHiveMessageWaiter):
@@ -644,7 +648,7 @@ class AsyncHiveMessageBusClient:
         elif isinstance(message, str):
             try:
                 message = json.loads(message)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
                 # HIVEMIND-MSG-1 §3: a payload a node does not understand is
                 # ignored, and the connection is NOT rejected over it. This
                 # `json.loads` was bare, so a truncated or non-JSON text frame
@@ -660,26 +664,34 @@ class AsyncHiveMessageBusClient:
             LOG.error("got encrypted message, but could not decrypt!")
             return
 
-        if isinstance(message, HiveMessage) and message.msg_type == HiveMessageType.BINARY:
-            self._handle_binary(message)
-            return
+        try:
+            if isinstance(message, HiveMessage) and message.msg_type == HiveMessageType.BINARY:
+                self._handle_binary(message)
+                return
 
-        if isinstance(message, HiveMessage):
-            self.emitter.emit("message", message.serialize())
-            self._handle_hive_protocol(message)
-        elif isinstance(message, str):
-            self.emitter.emit("message", message)
-            parsed = self._parse_or_drop(message)
-            if parsed is None:
-                return
-            self._handle_hive_protocol(parsed)
-        else:
-            assert isinstance(message, dict)
-            self.emitter.emit("message", json.dumps(message, ensure_ascii=False))
-            parsed = self._parse_or_drop(message)
-            if parsed is None:
-                return
-            self._handle_hive_protocol(parsed)
+            if isinstance(message, HiveMessage):
+                self.emitter.emit("message", message.serialize())
+                self._handle_hive_protocol(message)
+            elif isinstance(message, str):
+                self.emitter.emit("message", message)
+                parsed = self._parse_or_drop(message)
+                if parsed is None:
+                    return
+                self._handle_hive_protocol(parsed)
+            else:
+                if not isinstance(message, dict):
+                    LOG.error("dropping a frame that is not a JSON object "
+                              "(HIVEMIND-MSG-1 §3)")
+                    return
+                self.emitter.emit("message", json.dumps(message, ensure_ascii=False))
+                parsed = self._parse_or_drop(message)
+                if parsed is None:
+                    return
+                self._handle_hive_protocol(parsed)
+        except RecursionError:
+            # it decoded, but is nested too deep to be copied or serialized
+            LOG.warning("dropping a message nested too deep to deliver "
+                        "(HIVEMIND-MSG-1 §3)")
 
     @staticmethod
     def _parse_or_drop(frame) -> Optional[HiveMessage]:
@@ -699,7 +711,7 @@ class AsyncHiveMessageBusClient:
         """
         try:
             return HiveMessage.from_wire(frame)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             # Widened from (MalformedWirePayload, json.JSONDecodeError).
             # Both of those are already a ValueError, so this still catches
             # them. It also catches the bare ValueError the constructor
@@ -719,6 +731,10 @@ class AsyncHiveMessageBusClient:
 
     def _handle_binary(self, message: HiveMessage):
         assert message.msg_type == HiveMessageType.BINARY
+        reason = shape_error(message)
+        if reason:
+            LOG.warning(f"dropping a {message.msg_type} message: {reason}")
+            return
         bin_data = message.payload
         LOG.debug(f"Got binary data of type: {message.bin_type}")
         if message.bin_type == HiveMindBinaryPayloadType.TTS_AUDIO:
@@ -739,6 +755,10 @@ class AsyncHiveMessageBusClient:
             LOG.warning(f"Ignoring received untyped binary data: {len(bin_data)} bytes")
 
     def _handle_hive_protocol(self, message: HiveMessage):
+        reason = shape_error(message)
+        if reason:
+            LOG.warning(f"dropping a {message.msg_type} message: {reason}")
+            return
         # A bound HiveMindSlaveProtocol delivers BUS through handle_bus on the
         # bus given to connect(). Emit directly only when that is not this bus,
         # or every frame reaches internal_bus twice (issue #251).
@@ -947,7 +967,11 @@ class AsyncHiveMessageBusClient:
             waiter = AsyncHivePayloadWaiter(bus=self, payload_type=message_type)
         else:
             waiter = AsyncHiveMessageWaiter(bus=self, message_type=message_type)
-        await self.emit(message)
+        try:
+            await self.emit(message)
+        except BaseException:  # a cancelled task too
+            waiter.cancel()
+            raise
         return await waiter.wait(timeout)
 
     async def wait_for_payload_response(
@@ -962,7 +986,11 @@ class AsyncHiveMessageBusClient:
         waiter = AsyncHivePayloadWaiter(
             bus=self, payload_type=payload_type, message_type=message_type,
         )
-        await self.emit(message)
+        try:
+            await self.emit(message)
+        except BaseException:  # a cancelled task too
+            waiter.cancel()
+            raise
         return await waiter.wait(timeout)
 
     # ------------------------------------------------------------------

@@ -18,7 +18,7 @@ from hivemind_bus_client.encryption import (encrypt_as_json, decrypt_from_json, 
 from hivemind_bus_client.exceptions import HandshakeNotComplete, MetadataTooLarge
 from hivemind_bus_client.noise import CHUNK_SIZE, NoiseTransportFailed
 from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
-from hivemind_bus_client.message import (HiveMessage, HiveMessageType,
+from hivemind_bus_client.message import (HiveMessage, HiveMessageType, shape_error,
                                          HiveMindBinaryPayloadType)
 from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 from hivemind_bus_client.serialization import (BINARY_ENCODABLE_TYPES,
@@ -284,7 +284,7 @@ class HiveMindHTTPClient(threading.Thread):
         elif isinstance(message, str):
             try:
                 message = json.loads(message)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
                 # HIVEMIND-MSG-1 §3: a payload a node does not understand is
                 # ignored, and the connection is NOT rejected over it. This
                 # `json.loads` was bare, so a truncated or non-JSON text frame
@@ -300,23 +300,31 @@ class HiveMindHTTPClient(threading.Thread):
             LOG.error("got encrypted message, but could not decrypt!")
             return
 
-        if isinstance(message, HiveMessage) and message.msg_type == HiveMessageType.BINARY:
-            self._handle_binary(message)
-            return
+        try:
+            if isinstance(message, HiveMessage) and message.msg_type == HiveMessageType.BINARY:
+                self._handle_binary(message)
+                return
 
-        if isinstance(message, HiveMessage):
-            self._handle_hive_protocol(message)
-        elif isinstance(message, str):
-            parsed = self._parse_or_drop(message)
-            if parsed is None:
-                return
-            self._handle_hive_protocol(parsed)
-        else:
-            assert isinstance(message, dict)
-            parsed = self._parse_or_drop(message)
-            if parsed is None:
-                return
-            self._handle_hive_protocol(parsed)
+            if isinstance(message, HiveMessage):
+                self._handle_hive_protocol(message)
+            elif isinstance(message, str):
+                parsed = self._parse_or_drop(message)
+                if parsed is None:
+                    return
+                self._handle_hive_protocol(parsed)
+            else:
+                if not isinstance(message, dict):
+                    LOG.error("dropping a frame that is not a JSON object "
+                              "(HIVEMIND-MSG-1 §3)")
+                    return
+                parsed = self._parse_or_drop(message)
+                if parsed is None:
+                    return
+                self._handle_hive_protocol(parsed)
+        except RecursionError:
+            # it decoded, but is nested too deep to be copied or serialized
+            LOG.warning("dropping a message nested too deep to deliver "
+                        "(HIVEMIND-MSG-1 §3)")
 
     @staticmethod
     def _parse_or_drop(frame) -> Optional[HiveMessage]:
@@ -336,7 +344,7 @@ class HiveMindHTTPClient(threading.Thread):
         """
         try:
             return HiveMessage.from_wire(frame)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             # Widened from (MalformedWirePayload, json.JSONDecodeError).
             # Both of those are already a ValueError, so this still catches
             # them. It also catches the bare ValueError the constructor
@@ -356,6 +364,10 @@ class HiveMindHTTPClient(threading.Thread):
 
     def _handle_binary(self, message: HiveMessage):
         assert message.msg_type == HiveMessageType.BINARY
+        reason = shape_error(message)
+        if reason:
+            LOG.warning(f"dropping a {message.msg_type} message: {reason}")
+            return
         bin_data = message.payload
         LOG.debug(f"Got binary data of type: {message.bin_type}")
         if message.bin_type == HiveMindBinaryPayloadType.TTS_AUDIO:
@@ -376,6 +388,10 @@ class HiveMindHTTPClient(threading.Thread):
             LOG.warning(f"Ignoring received untyped binary data: {len(bin_data)} bytes")
 
     def _handle_hive_protocol(self, message: HiveMessage):
+        reason = shape_error(message)
+        if reason:
+            LOG.warning(f"dropping a {message.msg_type} message: {reason}")
+            return
         LOG.debug(f"received HiveMind message: {message}")
         # HiveMindSlaveProtocol.bind() registers its handlers through on(),
         # so they run from _handlers below; calling them here as well handled

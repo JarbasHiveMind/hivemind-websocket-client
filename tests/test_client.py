@@ -2,7 +2,7 @@
 import ssl
 import unittest
 from collections import Counter
-from threading import Event, Thread
+from threading import Event, Thread, Timer
 from unittest.mock import MagicMock, patch
 
 from ovos_bus_client.message import Message
@@ -273,6 +273,37 @@ class TestHiveMessageBusClientOnError(unittest.TestCase):
         self.assertFalse(client.connected_event.is_set())
         self.assertFalse(client.handshake_event.is_set())
         client.client.close.assert_called_once_with()
+
+    def _during_the_start_of_the_worker(self, client, call):
+        """Run ``call`` while run_in_thread() is between create and start."""
+        created, begin = Event(), Event()
+
+        class SlowThread(Thread):
+            def start(self):
+                created.set()
+                begin.wait(5)
+                super().start()
+
+        with patch("hivemind_bus_client.client.Thread", SlowThread):
+            starter = Thread(target=client.run_in_thread, daemon=True)
+            starter.start()
+            self.assertTrue(created.wait(5))
+            Timer(0.2, begin.set).start()
+            call()
+            starter.join(5)
+        self.assertIsNone(client._get_worker_thread())
+
+    def test_close_while_the_worker_thread_starts(self):
+        client = _make_client()
+        self._during_the_start_of_the_worker(client, client.close)
+
+    def test_run_forever_while_the_worker_thread_starts(self):
+        client = _make_client()
+        # the worker ends after one connection, so run_forever() returns
+        client.client.run_forever.side_effect = (
+            lambda **_: client._stop_event.set())
+        self._during_the_start_of_the_worker(client, client.run_forever)
+        client.client.run_forever.assert_called_once()
 
     @patch("hivemind_bus_client.client.Thread")
     def test_run_in_thread_honors_close_before_worker_starts(self, mock_thread):

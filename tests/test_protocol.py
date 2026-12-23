@@ -374,16 +374,18 @@ class TestHandleQuery:
 
         with patch.object(proto, 'handle_intercom') as mock_intercom:
             proto.handle_query(query_msg)
-            mock_intercom.assert_called_once_with(query_msg)
+            mock_intercom.assert_called_once()
+            assert mock_intercom.call_args[0][0].msg_type == HiveMessageType.INTERCOM
 
-    def test_invalid_inner_type_raises(self):
-        """QUERY with non-BUS/INTERCOM inner payload should raise AssertionError."""
+    def test_invalid_inner_type_is_dropped(self):
+        """QUERY with non-BUS/INTERCOM inner payload is ignored."""
         proto = self._make_protocol_with_bus()
         inner = HiveMessage(HiveMessageType.PING, {"flood_id": "x"})
         query_msg = HiveMessage(HiveMessageType.QUERY, payload=inner)
 
-        with pytest.raises(AssertionError):
+        with patch.object(proto, 'handle_bus') as mock_bus:
             proto.handle_query(query_msg)
+        mock_bus.assert_not_called()
 
 
 def _make_cascade_msg(utterance: str = "hello") -> HiveMessage:
@@ -538,14 +540,15 @@ class TestHandleCascade:
             proto.handle_cascade(_make_cascade_msg("two"))
             mock_bus.assert_called_once()  # resolved immediately
 
-    def test_invalid_inner_type_raises(self):
-        """CASCADE with non-BUS/INTERCOM inner payload should raise AssertionError."""
+    def test_invalid_inner_type_is_dropped(self):
+        """CASCADE with a non-BUS inner payload is ignored."""
         proto = self._make_protocol_with_bus()
         inner = HiveMessage(HiveMessageType.PING, {"flood_id": "x"})
         cascade_msg = HiveMessage(HiveMessageType.CASCADE, payload=inner)
 
-        with pytest.raises(AssertionError):
-            proto.handle_cascade(cascade_msg)
+        proto.handle_cascade(cascade_msg)
+
+        assert proto.cascade_aggregator is None
 
 
 class TestHandlePropagate:

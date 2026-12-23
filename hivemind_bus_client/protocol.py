@@ -20,7 +20,7 @@ from hivemind_bus_client.client import HiveMessageBusClient
 from hivemind_bus_client.encryption import SupportedEncodings, SupportedCiphers, optimal_ciphers, hybrid_decrypt
 from hivemind_bus_client.hive_map import FloodIdCache, HiveMapper
 from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
-from hivemind_bus_client.message import HiveMessage, HiveMessageType
+from hivemind_bus_client.message import HiveMessage, HiveMessageType, shape_error
 from hivemind_bus_client.util import check_password
 from hivemind_bus_client.noise import (NOISE_PATTERN_KK, NOISE_PATTERN_XX,
                                        NOISE_SUPPORTED, PROTOCOL_V3,
@@ -557,13 +557,14 @@ class HiveMindSlaveProtocol:
         """The key pinned for this server.
 
         An async client with no host:port pin reads the ``node_id`` pin: older
-        async clients pinned there. The sync client never did, so a ``node_id``
-        pin that it finds belongs to the HTTP client.
+        async clients pinned there, or under ``"unknown"`` for a server that
+        sends no ``node_id``. The sync client never did, so a ``node_id`` pin
+        that it finds belongs to the HTTP client.
         """
         pinned = self.identity.get_pinned_noise_key(self._noise_pin_id)
         if pinned or not getattr(self.hm, "reads_node_id_pin", False):
             return pinned
-        return self.identity.get_pinned_noise_key(self.node_id)
+        return self.identity.get_pinned_noise_key(self.node_id or "unknown")
 
     def _emit(self, message: HiveMessage):
         """Send a protocol frame through the bound client.
@@ -761,7 +762,10 @@ class HiveMindSlaveProtocol:
         endpoint_pin = self.identity.get_pinned_noise_key(pin_id)
         pinned = self._pinned_server_key()
         if pinned and transport.remote_static_key != pinned:
-            repair = "hivemind-client forget-server"
+            repair = "hivemind-client"
+            if self.identity.app_name:
+                repair += f" --app {self.identity.app_name}"
+            repair += " forget-server"
             if not endpoint_pin or getattr(self.hm, "config", None) is None:
                 # the pin is under node_id, where a host and port cannot find it
                 repair += f" --pinned-key {pinned}"
@@ -1458,10 +1462,13 @@ class HiveMindSlaveProtocol:
             if self.query_liveness is not None:
                 self.query_liveness.cancel()
             return
-        assert message.payload.msg_type in [HiveMessageType.BUS, HiveMessageType.INTERCOM]
-        if message.payload.msg_type == HiveMessageType.INTERCOM:
+        inner = message.payload.msg_type
+        if inner not in (HiveMessageType.BUS, HiveMessageType.INTERCOM):
+            LOG.warning(f"dropping a QUERY with a payload of type {inner}")
+            return
+        if inner == HiveMessageType.INTERCOM:
             # using INTERCOM allows end2end privacy, nodes along the chain can't read responses
-            self.handle_intercom(message)
+            self.handle_intercom(message.payload)
         elif message.payload.msg_type == HiveMessageType.BUS:
             if self.query_liveness is not None:
                 if message.payload.payload.msg_type == "hive.query.timeout":
@@ -1491,7 +1498,10 @@ class HiveMindSlaveProtocol:
             LOG.debug("CASCADE stream complete from a responder: "
                       f"{(message.metadata or {}).get('query_id')}")
             return
-        assert message.payload.msg_type == HiveMessageType.BUS
+        inner = message.payload.msg_type
+        if inner != HiveMessageType.BUS:
+            LOG.warning(f"dropping a CASCADE with a payload of type {inner}")
+            return
 
         # using INTERCOM allows end2end privacy, nodes along the chain can't read responses
         if self.cascade_aggregator is None or self.cascade_aggregator._resolved:
@@ -1548,6 +1558,12 @@ class HiveMindSlaveProtocol:
                 else:
                     LOG.debug("failed to decrypt INTERCOM, not for us")
                 return False
+
+        decrypted = message.payload
+        reason = shape_error(decrypted) if isinstance(decrypted, HiveMessage) else None
+        if reason:
+            LOG.warning(f"dropping a decrypted INTERCOM message: {reason}")
+            return False
 
         # the check the premature assert was trying to make, now that the
         # value exists: after decryption the inner payload must be a BUS
