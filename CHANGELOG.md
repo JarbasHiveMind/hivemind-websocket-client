@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.16a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.16a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.15a1...1.3.16a1)
+
+**Closed issues:**
+
+- A handshake retry during the key derivation starts a second handshake [\#381](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/381)
+- test-identity reports a timeout for a wrong password, and key advice for a pin mismatch [\#326](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/326)
+
+**Merged pull requests:**
+
+- fix: report a wrong Noise password in test-identity [\#341](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/341) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.15a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.15a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.14a1...1.3.15a1)
@@ -372,10 +385,6 @@
 ## [1.1.20a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.20a1) (2026-09-17)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.19a1...1.1.20a1)
-
-**Merged pull requests:**
-
-- fix: refuse a HANDSHAKE request once the session key is set [\#273](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/273) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.1.19a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.19a1) (2026-09-17)
 

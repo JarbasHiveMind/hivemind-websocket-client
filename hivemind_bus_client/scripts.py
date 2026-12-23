@@ -306,11 +306,13 @@ def test_identity(timeout: float):
     # froze" rather than "your key is wrong".
     retries = max(1, int(timeout // 5))
     connected = False
+    refusal = None
     try:
         node.connect(FakeBus(), handshake_max_retries=retries)
         connected = node.handshake_event.is_set() or node.connected_event.is_set()
-    except ConnectionRefusedError:
+    except ConnectionRefusedError as error:
         connected = False
+        refusal = str(error)
     except RuntimeError:
         connected = False
     finally:
@@ -320,9 +322,15 @@ def test_identity(timeout: float):
         print("== Identity successfully connected to HiveMind!")
         return
 
-    if node._auth_rejected:
+    reason = refusal or node._auth_rejected
+    if reason:
+        reason = reason.removeprefix("HiveMind refused this identity: ")
+        if "forget-server" in reason:
+            raise click.ClickException(
+                f"HiveMind refused this identity: {reason}"
+            )
         raise click.ClickException(
-            f"HiveMind refused this identity: {node._auth_rejected}\n"
+            f"HiveMind refused this identity: {reason}\n"
             f"Check the access key and password with 'hivemind-client "
             f"set-identity', and confirm the client is registered on the "
             f"server with 'hivemind-core list-clients'."

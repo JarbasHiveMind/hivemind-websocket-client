@@ -247,14 +247,16 @@ def test_closed_connections_do_not_queue_derivations(start, driver_class, deriva
     assert derivation.calls == 2
 
 
-@pytest.mark.parametrize("fails", [False, True], ids=["message", "failure"])
-def test_a_connection_that_closes_as_its_handshake_starts(start, derivation, monkeypatch, fails):  # noqa: F811
+@pytest.mark.parametrize("step", ["store", "message", "failure"])
+def test_a_connection_that_closes_as_its_handshake_starts(start, derivation, monkeypatch, step):  # noqa: F811
     """The old handshake must not change the state of the next connection."""
     master, driver = start(_Sync)
     client = driver.client
     client._EMIT_NOT_CONNECTED_GRACE = 0.1
     derivation.ready.set()
-    real, starts = protocol.start_noise_handshake, []
+    # the first step after the check of the connection, or the second one
+    name = "forget_cached_psk" if step == "store" else "start_noise_handshake"
+    real, starts = getattr(protocol, name), []
 
     def close_then_start(*args, **kwargs):
         starts.append(1)
@@ -264,13 +266,14 @@ def test_a_connection_that_closes_as_its_handshake_starts(start, derivation, mon
             _wait(lambda: not client.connected_event.is_set(), "the close")
             # a next connection in this time would be a defect
             limit = time.monotonic() + 1.5
-            while time.monotonic() < limit and client.protocol.noise_handshake is None:
+            while time.monotonic() < limit and len(master.connections) == 1:
                 time.sleep(0.01)
-            if fails:
+            time.sleep(0.3)  # and the offer of that connection
+            if step == "failure":
                 raise NoiseHandshakeFailed("no handshake")
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(protocol, "start_noise_handshake", close_then_start)
+    monkeypatch.setattr(protocol, name, close_then_start)
     driver.connect()
     _wait(lambda: len(master.connections) == 2 and master.connections[1].wire, "message 1")
     time.sleep(0.3)

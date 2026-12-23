@@ -10,6 +10,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
+from cryptography.exceptions import InvalidTag
 from ovos_bus_client import Message as MycroftMessage
 from ovos_bus_client import MessageBusClient
 from ovos_bus_client.message import Message
@@ -22,7 +23,8 @@ from hivemind_bus_client.hive_map import FloodIdCache, HiveMapper
 from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
 from hivemind_bus_client.message import HiveMessage, HiveMessageType, shape_error
 from hivemind_bus_client.util import check_password
-from hivemind_bus_client.noise import (NOISE_PATTERN_KK, NOISE_SUPPORTED, PROTOCOL_V3,
+from hivemind_bus_client.noise import (NOISE_PATTERN_KK, NOISE_PATTERN_XX,
+                                       NOISE_SUPPORTED, PROTOCOL_V3,
                                        NoiseTransport, NoiseHandshakeFailed,
                                        build_prologue, canonical_json,
                                        derive_psk_once, derived_psk,
@@ -370,6 +372,11 @@ class HiveMindSlaveProtocol:
     _message_1: Optional[asyncio.Future] = field(default=None, repr=False)
     # Held while a handshake starts, so that its connection stays the current one
     connection_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
+    # A fresh-XXpsk2 authentication failure, retained across socket resets for
+    # bounded waiters. It is not a wire rejection and does not stop reconnects.
+    _noise_auth_failure: Optional[str] = field(default=None, repr=False)
+    # True when this attempt used a cached PSK. Its failure may be a stale cache.
+    _noise_psk_from_cache: bool = field(default=False, repr=False)
     # True while the handlers of bind() are on the client
     _handlers_on_client: bool = field(default=False, repr=False)
 
@@ -409,6 +416,8 @@ class HiveMindSlaveProtocol:
             bus.connected_event.wait()
         LOG.info("Initializing HiveMindSlaveInternalProtocol")
         self.release_bus()
+        # a caller can bind one protocol object again for a new connect()
+        self._noise_auth_failure = None
         self.internal_protocol = HiveMindSlaveInternalProtocol(bus=bus, hm_bus=self.hm)
         self.internal_protocol.register_bus_handlers()
         # connect() sets this already; a protocol bound by hand must be known
@@ -473,9 +482,10 @@ class HiveMindSlaveProtocol:
         # before the slow RSA key load below. Then a second caller sees
         # either a session or no pattern, never a KKpsk0 that did not
         # complete, and a good session does not log a false KKpsk0 failure.
-        self._noise_pattern = None
-        self._noise_established = False
-        self.noise_handshake = None
+        with self.connection_lock:
+            self._noise_pattern = None
+            self._noise_established = False
+            self.noise_handshake = None
         self.handshake = HandShake(self.identity.private_key)
         self.pswd_handshake = None
         self.mpubkey = ""
@@ -646,18 +656,17 @@ class HiveMindSlaveProtocol:
                 if psk is None:
                     self._abort_noise("failed to derive the Noise key")
                     return
-                try:
-                    if is_stored:
-                        save_cached_psk(*cache_entry, psk, self.hm.key)
-                    else:
-                        forget_cached_psk(*cache_entry, self.hm.key)
-                    self.start_noise_handshake(server_payload, psk)
-                finally:
-                    self._key_job = None  # after an error, a retry starts again
+                if is_stored:
+                    save_cached_psk(*cache_entry, psk, self.hm.key)
+                else:
+                    forget_cached_psk(*cache_entry, self.hm.key)
+                self.start_noise_handshake(server_payload, psk, from_cache)
 
         psk = derived_psk(password, node_id)
+        from_cache = False
         if psk is None and is_stored:
             psk = load_cached_psk(*cache_entry, self.hm.key)
+            from_cache = psk is not None
         if psk is not None:
             finish(psk)
             return
@@ -693,7 +702,8 @@ class HiveMindSlaveProtocol:
                          name="hivemind-noise-key").start()
 
     def start_noise_handshake(self, server_payload: dict,
-                              psk: Optional[bytes] = None):
+                              psk: Optional[bytes] = None,
+                              psk_from_cache: bool = False):
         """Send Noise handshake message 1 (HIVEMIND-CRYPTO-1 §3.4.3 step 3).
 
         Selects one pattern and one suite from the server's advertised lists,
@@ -702,7 +712,19 @@ class HiveMindSlaveProtocol:
         this node's preference-ordered encodings and binarize capability.
 
         Without ``psk`` this derives the key on the calling thread.
+        ``psk_from_cache`` says that ``psk`` was on disk, where it can be the
+        key of an earlier password. The caller holds ``connection_lock``.
         """
+        job = self._key_job = self._key_job or object()
+        try:
+            self._send_message_1(server_payload, psk, psk_from_cache, job)
+        finally:
+            if self._key_job is job:  # an error: a retry starts again
+                self._key_job = None
+
+    def _send_message_1(self, server_payload: dict, psk: Optional[bytes],
+                        psk_from_cache: bool, job: object):
+        """Send message 1, if the connection still exists."""
         node_id = self.internal_protocol.node_id
         noise_params = server_payload.get("noise") or {}
         pinned = self._kk_candidate_pin()
@@ -718,26 +740,47 @@ class HiveMindSlaveProtocol:
         prologue = build_prologue(self._server_hello_payload or {},
                                   server_payload, name)
         LOG.info(f"starting protocol v3 handshake: {name}")
+        key_path = self.identity.noise_key
+        scope = self.hm.key
+        # the identity file already stores its own password in clear;
+        # any other password must leave nothing on disk, one that is
+        # set on the identity object and not saved included
+        persist_psk = self.hm.password == self.identity._password_on_disk()
+        # a password that is not persisted never uses a stored PSK
+        if psk is None:
+            psk_from_cache = (persist_psk and isinstance(key_path, str)
+                              and (scope is None or isinstance(scope, str))
+                              and load_cached_psk(key_path, node_id, scope) is not None)
         try:
             handshake = start_noise_handshake(
                 initiator=True, pattern=pattern, suite=suite, psk=psk,
                 password=self.hm.password, node_id=node_id,
                 prologue=prologue, key_path=self.identity.noise_key,
                 remote_pubkey=pinned, cache_scope=self.hm.key,
-                # the identity file already stores its own password in clear;
-                # any other password must leave nothing on disk, one that is
-                # set on the identity object and not saved included
-                persist_psk=self.hm.password == self.identity._password_on_disk())
+                persist_psk=persist_psk)
+            # Before message 1: when a bad pinned key makes that message fail,
+            # this state is what selects XXpsk2 on the next connection.
+            if self._key_job is not job:
+                LOG.debug("the connection closed while its Noise handshake "
+                          "was starting")
+                return
+            self.noise_handshake = handshake
             self._noise_pattern = pattern
+            self._noise_psk_from_cache = psk_from_cache
             noise_payload = canonical_json({
                 "binarize": self.binarize,
                 "encodings": [str(e.value) for e in SupportedEncodings]})
-            msg1 = handshake.write_message(noise_payload)
+            try:
+                msg1 = handshake.write_message(noise_payload)
+            except ValueError as e:
+                # X25519 rejects the pinned key. wait_for_handshake ignores a
+                # ValueError, so the connection must close here to reach the
+                # XXpsk2 retry.
+                raise NoiseHandshakeFailed(f"message 1 failed: {e}") from e
         except NoiseHandshakeFailed:
             LOG.exception("failed to start Noise handshake")
             self._abort_noise("failed to initialize Noise handshake")
             return
-        self.noise_handshake = handshake
         self._key_job = None
         self._message_1 = self._emit(HiveMessage(HiveMessageType.HANDSHAKE, {
             "noise": {"pattern": pattern, "suite": suite,
@@ -760,11 +803,22 @@ class HiveMindSlaveProtocol:
             return
         try:
             noise_payload = self.noise_handshake.read_message(msg)
-        except Exception:
+        except Exception as error:
             # wrong password / tampered prologue / bad static key -> fatal,
             # fails cryptographically at handshake time (§3.4.3)
-            LOG.exception("protocol v3 Noise handshake FAILED "
+            if isinstance(error, InvalidTag):
+                LOG.error("protocol v3 Noise handshake FAILED "
                           "(wrong password or tampered negotiation)")
+                if (self._noise_pattern == NOISE_PATTERN_XX
+                        and not self._noise_psk_from_cache):
+                    # A cached PSK may be stale; a fresh one is derived from
+                    # the password this connection was given.
+                    self._noise_auth_failure = (
+                        "the password is wrong: the server rejected the Noise "
+                        "PSK derived from it")
+            else:
+                LOG.exception("protocol v3 Noise handshake FAILED "
+                              "(wrong password or tampered negotiation)")
             self._note_kk_failure()
             # The PSK is one of the things this message authenticates, so the
             # rejection may mean the cached key was derived from a password
@@ -828,6 +882,7 @@ class HiveMindSlaveProtocol:
         self.hm.noise_transport = transport  # session encryption from here on
         self.noise_handshake = None
         self._noise_established = True
+        self._noise_auth_failure = None
         self._xx_retry_pin_id = None
         LOG.info("protocol v3 Noise session established "
                  f"(pattern={self._noise_pattern})")
