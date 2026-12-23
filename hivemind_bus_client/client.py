@@ -1,3 +1,4 @@
+import asyncio
 import json
 import random
 import socket
@@ -33,7 +34,7 @@ from hivemind_bus_client.encryption import (
     encrypt_bin,
     hybrid_encrypt,
 )
-from hivemind_bus_client.exceptions import MetadataTooLarge
+from hivemind_bus_client.exceptions import HandshakeNotComplete, MetadataTooLarge
 from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
 from hivemind_bus_client.keepalive import websocket_keepalive_options
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
@@ -43,8 +44,10 @@ from hivemind_bus_client.serialization import (
     HiveMindBinaryPayloadType,
     decode_bitstring,
     get_bitstring,
+    is_handshake_frame,
 )
-from hivemind_bus_client.util import (parse_text_frame, serialize_message,
+from hivemind_bus_client.util import (check_password, parse_text_frame,
+                                     serialize_message,
                                      unencrypted_frame_allowed)
 
 
@@ -52,6 +55,7 @@ WORKER_JOIN_TIMEOUT = 5  # seconds to wait for the reconnect worker to stop in c
 # seconds a connection attempt may take to open (TCP, TLS and the websocket
 # upgrade) before it is abandoned and the reconnect loop tries again
 WEBSOCKET_CONNECT_TIMEOUT = 30.0
+_WORKER_RUNNING = "HiveMind websocket reconnect worker is already running"
 
 
 class BinaryDataCallbacks:
@@ -147,6 +151,20 @@ def _session_was_established(socket) -> bool:
     return getattr(socket, _SESSION_ESTABLISHED_ATTR, False) is True
 
 
+class _ClientEmitter(EventEmitter):
+    """Keeps the connection when a listener emits before the handshake.
+
+    The listeners of the protocol run on the same emitter, so every other
+    exception still ends the connection.
+    """
+
+    def _emit_run(self, f, args, kwargs):
+        try:
+            super()._emit_run(f, args, kwargs)
+        except HandshakeNotComplete:
+            LOG.exception(f"the listener {f} emitted before the handshake")
+
+
 class HiveMessageBusClient(OVOSBusClient):
     # emit() grace window (seconds) for the "connection not currently open"
     # case. Kept short and non-configurable on purpose: it only exists to let
@@ -155,6 +173,9 @@ class HiveMessageBusClient(OVOSBusClient):
     # unreachable master) emit() must fail fast rather than block its caller,
     # since callers include event-loop code (see emit() docstring).
     _EMIT_NOT_CONNECTED_GRACE = 0.05
+
+    # seconds emit() waits for the handshake of an open connection
+    _EMIT_HANDSHAKE_TIMEOUT = 10.0
 
     # The session state record the hub last returned for this client's own
     # session_id (OVOS-SESSION-1 §2.1). Override fields such as pipeline and
@@ -238,7 +259,7 @@ class HiveMessageBusClient(OVOSBusClient):
         use_ssl = self._host.startswith("wss://")
         host = self._host.replace("ws://", "").replace("wss://", "").strip()
         super().__init__(host=host, port=self._port, ssl=use_ssl,
-                         emitter=EventEmitter(), session=sess)
+                         emitter=_ClientEmitter(), session=sess)
 
     def _init_worker_lifecycle(self) -> None:
         """Initialize reconnect-worker ownership state."""
@@ -268,6 +289,7 @@ class HiveMessageBusClient(OVOSBusClient):
         """
         self.identity = self.identity or shared_identity_for(type(self).__name__)
         self._password = self._password or self.identity.password
+        check_password(self._password)
         self._access_key = self._access_key or self.identity.access_key
         self._host = self._host or self.identity.default_master
         self._port = self._port or self.identity.default_port
@@ -318,6 +340,7 @@ class HiveMessageBusClient(OVOSBusClient):
 
     @password.setter
     def password(self, val):
+        check_password(val)
         self._password = val
 
     @key.setter
@@ -331,11 +354,17 @@ class HiveMessageBusClient(OVOSBusClient):
         # Fail closed before the handshake: the first Noise contact must pin
         # the server key, and an identity that refuses to persist cannot.
         self.identity._refuse_if_it_would_create_the_shared_file("pin a server key in")
+        with self._worker_lock:
+            if self._worker_token is not None:
+                # run_in_thread() below refuses this too, but only after the
+                # new protocol took the place of the one in use
+                raise RuntimeError(_WORKER_RUNNING)
         # The site this connection reports is the client's, not the identity's
         # — writing it back would rewrite the node's own site, and reading it
         # back would silently ignore `client.site_id = ...` set before connect.
         self._site_id = site_id or self._site_id or self.identity.site_id
 
+        previous = self.protocol
         if protocol is None:
             LOG.debug("Initializing HiveMindSlaveProtocol")
             self.protocol = HiveMindSlaveProtocol(self,
@@ -352,6 +381,8 @@ class HiveMessageBusClient(OVOSBusClient):
         # bind BEFORE opening the websocket so the server's initial cleartext
         # HELLO + HANDSHAKE parameter payloads are never missed — protocol v3
         # needs them for Noise prologue binding (HIVEMIND-CRYPTO-1 §3.4.3)
+        if previous is not None and previous is not self.protocol:
+            previous.unbind()
         self.protocol.bind(bus)
         self.run_in_thread()
         # None retries forever (legacy behaviour); pass a bound so a failed
@@ -372,7 +403,13 @@ class HiveMessageBusClient(OVOSBusClient):
         if protocol is not None:
             protocol.connection_opened()
         self.connected_event.set()
-        self.emitter.emit("open")
+        # An application callback that raises here, for example because it
+        # emits before the handshake, must not close the connection.
+        try:
+            self.emitter.emit("open")
+        except Exception as emitter_error:  # noqa: BLE001
+            LOG.exception("Failed to emit websocket open event: %s",
+                          emitter_error)
         # Restore reconnect timer to 5 seconds on sucessful connect
         self.retry = 5
 
@@ -414,7 +451,11 @@ class HiveMessageBusClient(OVOSBusClient):
         elif isinstance(error, WebSocketTimeoutException):
             LOG.warning("HiveMind websocket heartbeat timed out")
         else:
-            LOG.warning("HiveMind websocket error: %r", error)
+            # the repr of a UnicodeError holds the whole text, which can be a
+            # secret
+            LOG.warning("HiveMind websocket error: %s",
+                        type(error).__name__ if isinstance(error, UnicodeError)
+                        else repr(error))
             # Event handlers are application callbacks; one faulty listener
             # must not terminate the reconnect worker.
             try:
@@ -654,6 +695,8 @@ class HiveMessageBusClient(OVOSBusClient):
             self._shutdown_websocket_socket(self.client, raw)
         finally:
             self._clear_connection_state()
+            if self.protocol is not None:
+                self.protocol.release_bus()
         if other_worker and thread.is_alive():
             LOG.warning("HiveMind reconnect worker did not exit within "
                         "%.1fs of close(); thread still alive", timeout)
@@ -782,9 +825,7 @@ class HiveMessageBusClient(OVOSBusClient):
         """Claim exclusive ownership of the reconnect lifecycle, or raise."""
         token = self._try_reserve_worker()
         if token is None:
-            raise RuntimeError(
-                "HiveMind websocket reconnect worker is already running"
-            )
+            raise RuntimeError(_WORKER_RUNNING)
         return token
 
     def _try_reserve_worker(self) -> Optional[object]:
@@ -991,6 +1032,11 @@ class HiveMessageBusClient(OVOSBusClient):
                 # before the handshake completes may arrive in cleartext
                 LOG.error("dropping an unencrypted message on an encrypted session")
                 return
+        elif not is_handshake_frame(message):
+            LOG.error("refusing a frame that is not a HELLO or HANDSHAKE "
+                      "before the handshake, closing connection")
+            self.close_connection()
+            return
 
         if isinstance(message, bytes):
             try:
@@ -1137,6 +1183,30 @@ class HiveMessageBusClient(OVOSBusClient):
                 return True
         return False
 
+    def _wait_for_session(self, message: HiveMessage) -> None:
+        """Wait until the handshake is complete (HIVEMIND-CRYPTO-1 §3).
+
+        Raises:
+            HandshakeNotComplete: no session exists after the limit.
+        """
+        if (message.msg_type in (HiveMessageType.HANDSHAKE, HiveMessageType.HELLO)
+                or self.handshake_event.is_set()):
+            return
+        timeout = self._EMIT_HANDSHAKE_TIMEOUT
+        if current_thread() is self._get_worker_thread():
+            # this thread receives the handshake frames: a wait blocks them
+            timeout = 0
+        else:
+            try:
+                asyncio.get_running_loop()
+                timeout = self._EMIT_NOT_CONNECTED_GRACE
+            except RuntimeError:
+                pass  # no event loop to block on this thread
+        if not self.handshake_event.wait(timeout):
+            raise HandshakeNotComplete(
+                f"{message.msg_type} message not sent: the HiveMind handshake "
+                "is not complete")
+
     def emit(self, message: Union[MycroftMessage, HiveMessage],
              binary_type: HiveMindBinaryPayloadType = HiveMindBinaryPayloadType.UNDEFINED):
         """
@@ -1155,6 +1225,9 @@ class HiveMessageBusClient(OVOSBusClient):
             ValueError: If the client has not been started with run_forever() and the connection is not ready.
             RuntimeError: If the transport is down (eg. master unreachable) and does not
                           come up within a brief grace window.
+            HandshakeNotComplete: If the connection is open and the handshake does
+                          not complete in time. This is also a RuntimeError and a
+                          ConnectionError. Nothing was sent.
 
         Note:
             When the connection is not currently open, this method waits only a short,
@@ -1168,6 +1241,11 @@ class HiveMessageBusClient(OVOSBusClient):
             that merely races a connection that is finishing its handshake succeed,
             without parking an ioloop for multiple seconds on the common "peer is
             unreachable" case.
+
+            On an open connection the method waits up to ``_EMIT_HANDSHAKE_TIMEOUT``
+            seconds for the handshake. On a thread that runs an event loop it waits
+            only the short grace window. On the thread that receives the handshake
+            frames it does not wait.
         """
         if isinstance(message, MycroftMessage):
             message = HiveMessage(msg_type=HiveMessageType.BUS,
@@ -1179,6 +1257,7 @@ class HiveMessageBusClient(OVOSBusClient):
                                  'before emitting messages')
             if not self.connected_event.wait(self._EMIT_NOT_CONNECTED_GRACE):
                 raise RuntimeError(f"Can not send messages before opening the websocket connection. Failed to emit : {message.serialize()}")
+        self._wait_for_session(message)
 
         try:
             # auto inject context for proper routing, this is confusing for
@@ -1209,8 +1288,13 @@ class HiveMessageBusClient(OVOSBusClient):
                     session["site_id"] = self.site_id
                 message.payload = updated_payload
 
-                # also send event to client registered handlers
-                self.internal_bus.emit(message.payload)
+                # also send event to client registered handlers, except when the
+                # slave protocol would read the message there and send it again
+                internal = getattr(self.protocol, "internal_protocol", None)
+                if not (internal is not None
+                        and internal.bus is self.internal_bus
+                        and internal.is_for_master(message.payload)):
+                    self.internal_bus.emit(message.payload)
 
             elif message.msg_type == HiveMessageType.QUERY and self.protocol is not None:
                 # NODE-1 §5.5: as originator, bound our own wait for the answer
@@ -1247,30 +1331,34 @@ class HiveMessageBusClient(OVOSBusClient):
                         raise
                     LOG.warning(f"sending {message.msg_type} as a text frame: {e}")
 
+            # a disconnect on another thread clears both; read each one once
+            noise_transport, crypto_key = self.noise_transport, self.crypto_key
+            if (noise_transport is None and not crypto_key
+                    and message.msg_type != HiveMessageType.HANDSHAKE):
+                raise HandshakeNotComplete(
+                    f"{message.msg_type} message not sent: the session ended")
+
             if bitstr is not None:
-                if self.noise_transport is not None:
+                if noise_transport is not None:
                     # protocol v3: Noise transport CipherState (replay
                     # resistant sequential nonces) replaces the v2 AEAD;
                     # send_message chunks an oversize payload transparently
-                    self.noise_transport.send_message(
+                    noise_transport.send_message(
                         bitstr.bytes,
                         lambda b: self.client.send(b, ABNF.OPCODE_BINARY))
                     return
-                elif self.crypto_key:
-                    ws_payload = encrypt_bin(self.crypto_key, bitstr.bytes, cipher=self.cipher)
-                else:
-                    ws_payload = bitstr.bytes
+                ws_payload = encrypt_bin(crypto_key, bitstr.bytes, cipher=self.cipher)
                 self.client.send(ws_payload, ABNF.OPCODE_BINARY)
             else:
                 ws_payload = serialize_message(message)
-                if self.noise_transport is not None:
+                if noise_transport is not None:
                     # v3 sessions are always encrypted, HELLO included
-                    self.noise_transport.send_message(
+                    noise_transport.send_message(
                         ws_payload,
                         lambda b: self.client.send(b, ABNF.OPCODE_BINARY))
                     return
-                if self.crypto_key:
-                    ws_payload = encrypt_as_json(self.crypto_key, ws_payload,
+                if crypto_key:
+                    ws_payload = encrypt_as_json(crypto_key, ws_payload,
                                                  cipher=self.cipher, encoding=self.json_encoding)
                 self.client.send(ws_payload)
 

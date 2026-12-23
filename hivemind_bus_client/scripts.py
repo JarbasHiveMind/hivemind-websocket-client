@@ -10,7 +10,9 @@ from hivemind_bus_client.hive_map import HiveMapper
 from hivemind_bus_client.noise import clear_cached_psks
 from hivemind_bus_client.client import HiveMessageBusClient
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
+from hivemind_bus_client.exceptions import InvalidPassword
 from hivemind_bus_client.identity import NodeIdentity
+from hivemind_bus_client.util import check_password
 from json_database import JsonConfigXDG
 from ovos_utils.xdg_utils import xdg_config_home
 LOG.set_level("ERROR")
@@ -65,6 +67,10 @@ def _node_identity(shared_fallback: bool = True) -> NodeIdentity:
 def identity_set(key: str, password: str, host: str, port: int, siteid: str):
     if not key and not password and not siteid and not host and not port:
         raise ValueError("please set at least one of key/password/siteid/host/port")
+    try:
+        check_password(password)
+    except InvalidPassword as error:
+        raise click.BadParameter(str(error), param_hint="--password") from None
     identity = _node_identity(shared_fallback=False)
     if password and password != identity.password:
         # every cached Noise PSK was derived from the old password

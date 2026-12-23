@@ -61,7 +61,7 @@ Writes the credentials to the identity file. It needs at least one option. The f
 | Option | Effect |
 | :--- | :--- |
 | `--key TEXT` | Access key |
-| `--password TEXT` | Password. A changed password also clears the Noise PSK cache. |
+| `--password TEXT` | Password. It must be valid UTF-8 text. A changed password also clears the Noise PSK cache. |
 | `--host TEXT` | Hub host. `ws://` is added when the scheme is missing. |
 | `--port INTEGER` | Hub port. Without it, the stored port, then 5678. |
 | `--siteid TEXT` | Site identifier |

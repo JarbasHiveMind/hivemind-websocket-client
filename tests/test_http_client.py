@@ -1,6 +1,9 @@
 """Tests for hivemind_bus_client.http_client — HiveMindHTTPClient.emit()
 context injection, without any real HTTP traffic.
 """
+import base64
+import json
+import threading
 from unittest.mock import MagicMock, patch
 
 from ovos_bus_client.message import Message as MycroftMessage
@@ -27,18 +30,23 @@ def _client():
     return client
 
 
+def _establish(client):
+    """Give the client a session that leaves each frame readable."""
+    client.noise_transport = MagicMock(
+        send_message=lambda data, send, **_: send(data.encode()))
+    client.handshake_event = threading.Event()
+    client.handshake_event.set()
+
+
 def _emit_and_capture_context(client, message):
-    """The HTTP client's emit() rebuilds the wire HiveMessage from a plain
-    dict, so the caller's original Message object is never mutated in
-    place - the routing context has to be read back off the payload that
-    was actually about to be serialized and sent."""
-    with patch("hivemind_bus_client.http_client.serialize_message") as ser, \
-            patch("hivemind_bus_client.http_client.requests.post") as post:
-        ser.return_value = "{}"
-        post.return_value = MagicMock()
+    """The context in the frame that emit() sends. ``message.payload`` is a
+    view that can differ from the frame, so this reads the serialized text."""
+    _establish(client)
+    with patch("hivemind_bus_client.http_client.requests.post") as post:
+        post.return_value.json.return_value = {}
         client.emit(message)
-    sent_message = ser.call_args.args[0]
-    return sent_message.payload.context
+    frame = base64.b64decode(post.call_args.kwargs["data"]["message"])
+    return json.loads(frame)["payload"]["context"]
 
 
 class TestEmitRespectsCallerSession:
@@ -72,12 +80,32 @@ class TestEmitRespectsCallerSession:
         ctx = _emit_and_capture_context(client, message)
         assert ctx["session"]["site_id"] == "conn-default-site"
 
+    def test_missing_route_falls_back_to_the_client(self):
+        client = _client()
+        message = MycroftMessage("speak", {"utterance": "hi"})
+        ctx = _emit_and_capture_context(client, message)
+        assert ctx["source"] == ctx["platform"] == "http-agent"
+        assert ctx["destination"] == "HiveMind"
+
+    def test_explicit_route_is_not_overwritten(self):
+        client = _client()
+        route = {"source": "a", "platform": "b", "destination": "c"}
+        message = MycroftMessage("speak", {"utterance": "hi"}, context=dict(route))
+        ctx = _emit_and_capture_context(client, message)
+        assert {k: ctx[k] for k in route} == route
+
+    def test_a_hive_message_gets_the_context_too(self):
+        client = _client()
+        message = HiveMessage(HiveMessageType.BUS, MycroftMessage("speak", {}))
+        ctx = _emit_and_capture_context(client, message)
+        assert ctx["session"]["session_id"] == "conn-default-session"
+        assert ctx["source"] == "http-agent"
+
 
 # ---------------------------------------------------------------------------
 # transport hardening
 # ---------------------------------------------------------------------------
 import inspect
-import threading
 
 import pytest
 
@@ -136,6 +164,7 @@ class TestRequestsCarryTimeout:
 
     def test_emit_passes_timeout(self):
         client = _client()
+        _establish(client)
         message = MycroftMessage("speak", {"utterance": "hi"})
         with patch("hivemind_bus_client.http_client.serialize_message",
                    return_value="{}"), \

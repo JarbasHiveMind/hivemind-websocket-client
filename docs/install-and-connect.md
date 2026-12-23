@@ -175,6 +175,11 @@ sequenceDiagram
     Client-->>App: wait_for_mycroft("speak") returns the BUS message
 ```
 
+No application message leaves the client before the handshake completes. A call to `emit()` on an open connection waits up to 10 seconds for the handshake, then raises `HandshakeNotComplete` (`hivemind_bus_client.exceptions`), which is a `RuntimeError` and a `ConnectionError`. The client did not send that message. The same rule applies after a reconnect. The sync client does not wait for the full time in two cases:
+
+- On a thread that runs an event loop, it waits 0.05 seconds, because a longer wait stops the loop.
+- In a callback on the receive thread, for example a `HELLO` handler, it raises at once, because that thread must process the handshake. When the callback does not catch the error, the client logs it and the connection continues.
+
 ## Reference
 
 Constructor arguments of `HiveMessageBusClient` (`hivemind_bus_client/client.py`). A `None` credential comes from the identity.
@@ -197,6 +202,8 @@ Constructor arguments of `HiveMessageBusClient` (`hivemind_bus_client/client.py`
 | `websocket_ping_interval`, `websocket_ping_timeout` | `None` | WebSocket keepalive. |
 
 `connect(bus=FakeBus(), protocol=None, site_id=None, handshake_max_retries=None)` retries the handshake forever when `handshake_max_retries` is `None`. Each retry waits 5 seconds. A refused access key raises `ConnectionRefusedError` at once, and the client does not reconnect. With `HiveMessageBusClient`, a wrong password also raises `ConnectionRefusedError`. With `handshake_max_retries`, that takes a few seconds. Without it, the client reconnects until the server refuses the access key for too many failed handshakes. [A wrong password](troubleshooting.md#a-wrong-password) gives the result for each client and the recovery steps.
+
+The client adds two handlers to the bus that you give to `connect()`. `close()` removes them, and `shutdown()` or `disconnect()` on the HTTP client does the same. Your own handlers stay. A second `connect()` on a sync client that runs raises `RuntimeError` and changes nothing.
 
 `AsyncHiveMessageBusClient` takes the same arguments except `websocket_connect_timeout`. It needs the `async` extra.
 

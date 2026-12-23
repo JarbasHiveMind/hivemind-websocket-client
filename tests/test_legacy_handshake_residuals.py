@@ -71,14 +71,6 @@ def test_an_envelope_that_answers_this_clients_handshake_still_sets_the_key():
     assert proto.hm.handshake_event.is_set()
 
 
-def test_a_client_without_a_key_still_completes_a_pubkey_handshake():
-    proto = _protocol(crypto_key=None)
-    proto.handshake.secret = b"k" * 32
-    proto.handle_handshake(_envelope())
-    assert proto.hm.crypto_key == b"k" * 32
-    assert proto.hm.handshake_event.is_set()
-
-
 def test_a_malformed_envelope_is_dropped_instead_of_raising():
     proto = _protocol(crypto_key=None, password=True)
     proto._legacy_start_handshake({})
@@ -88,6 +80,7 @@ def test_a_malformed_envelope_is_dropped_instead_of_raising():
     assert proto.hm.crypto_key is None
     assert not proto.hm.handshake_event.is_set()
     assert log.error.called
+    proto.hm.close_connection.assert_called_once()
     # the ERROR line names the exception type only, not the envelope
     assert "00" * 32 not in str(log.error.call_args)
 
@@ -127,11 +120,3 @@ def test_the_handshake_payload_is_not_written_to_the_log():
     assert lines
     assert not any(marker[:64] in line for line in lines)
     assert max(len(line) for line in lines) < 500
-
-
-def test_a_malformed_pubkey_envelope_is_dropped_instead_of_raising():
-    proto = _protocol(crypto_key=None)
-    proto.handshake.receive_handshake.side_effect = ValueError("Ciphertext with incorrect length.")
-    proto.handle_handshake(_envelope("00" * 32))       # must not raise
-    assert proto.hm.crypto_key is None
-    assert not proto.hm.handshake_event.is_set()

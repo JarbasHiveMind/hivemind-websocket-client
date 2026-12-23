@@ -15,15 +15,17 @@ from ovos_utils.log import LOG
 from hivemind_bus_client.client import BinaryDataCallbacks
 from hivemind_bus_client.encryption import (encrypt_as_json, decrypt_from_json, encrypt_bin, decrypt_bin,
                                             SupportedEncodings, SupportedCiphers, hybrid_encrypt)
-from hivemind_bus_client.exceptions import MetadataTooLarge
+from hivemind_bus_client.exceptions import HandshakeNotComplete, MetadataTooLarge
 from hivemind_bus_client.noise import CHUNK_SIZE, NoiseTransportFailed
 from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
 from hivemind_bus_client.message import (HiveMessage, HiveMessageType,
                                          HiveMindBinaryPayloadType)
 from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 from hivemind_bus_client.serialization import (BINARY_ENCODABLE_TYPES,
-                                               get_bitstring, decode_bitstring)
-from hivemind_bus_client.util import (parse_text_frame, serialize_message,
+                                               get_bitstring, decode_bitstring,
+                                               is_handshake_frame)
+from hivemind_bus_client.util import (check_password, parse_text_frame,
+                                     serialize_message,
                                      unencrypted_frame_allowed)
 from poorman_handshake.asymmetric.utils import load_RSA_key
 
@@ -41,6 +43,11 @@ class HiveMindHTTPClient(threading.Thread):
     """
     A client for the HiveMind HTTP server protocol.
     """
+
+    # seconds emit() waits for the handshake of a live session
+    _EMIT_HANDSHAKE_TIMEOUT = 10.0
+
+    protocol = None  # bound in connect()
 
     def __init__(self, key: Optional[str] = None,
                  password: Optional[str] = None,
@@ -162,6 +169,7 @@ class HiveMindHTTPClient(threading.Thread):
 
     @password.setter
     def password(self, val):
+        check_password(val)
         self._password = val
 
     @key.setter
@@ -174,6 +182,7 @@ class HiveMindHTTPClient(threading.Thread):
         # identity. Writing them back overwrote the node's own access key,
         # password and name on the first save — and pinning a peer key saves.
         self._password = self._password or self.identity.password
+        check_password(self._password)
         self._access_key = self._access_key or self.identity.access_key
         self._host = self._host or self.identity.default_master
         self._port = self._port or self.identity.default_port
@@ -257,6 +266,11 @@ class HiveMindHTTPClient(threading.Thread):
                 # before the handshake completes may arrive in cleartext
                 LOG.error("dropping an unencrypted message on an encrypted session")
                 return
+        elif not is_handshake_frame(message):
+            LOG.error("refusing a frame that is not a HELLO or HANDSHAKE "
+                      "before the handshake, closing connection")
+            self.close_connection()
+            return
 
         if isinstance(message, bytes):
             try:
@@ -434,6 +448,11 @@ class HiveMindHTTPClient(threading.Thread):
 
     def shutdown(self):
         self.stopped.set()
+        self._release_bus()
+
+    def _release_bus(self):
+        if self.protocol is not None:
+            self.protocol.release_bus()
 
     #################
     # user facing api
@@ -450,20 +469,35 @@ class HiveMindHTTPClient(threading.Thread):
     def remove(self, event_name: str, func: Callable):
         if event_name in self._handlers:
             self._handlers[event_name] = [h for h in self._handlers[event_name]
-                                          if h is not func]
+                                          if h != func]
 
     def remove_mycroft(self, event_name: str, func: Callable):
         if event_name in self._agent_handlers:
             self._agent_handlers[event_name] = [h for h in self._agent_handlers[event_name]
-                                                if h is not func]
+                                                if h != func]
 
     def emit(self, message: Union[MycroftMessage, HiveMessage],
              binary_type: HiveMindBinaryPayloadType = HiveMindBinaryPayloadType.UNDEFINED):
+        """Send a message once the handshake is complete (HIVEMIND-CRYPTO-1 §3).
+
+        Raises:
+            ConnectionAbortedError: ``connect()`` was not called.
+            HandshakeNotComplete: no session exists after
+                ``_EMIT_HANDSHAKE_TIMEOUT`` seconds. Nothing was sent.
+        """
         if not self.connected.is_set():
             raise ConnectionAbortedError("self.connect() needs to be called first!")
         if isinstance(message, MycroftMessage):
             message = HiveMessage(msg_type=HiveMessageType.BUS,
                                   payload=message)
+        if message.msg_type not in (HiveMessageType.HANDSHAKE, HiveMessageType.HELLO):
+            # this thread polls the handshake frames: a wait on it blocks them
+            own_thread = threading.current_thread() is self
+            if not self.handshake_event.wait(
+                    0 if own_thread else self._EMIT_HANDSHAKE_TIMEOUT):
+                raise HandshakeNotComplete(
+                    f"{message.msg_type} message not sent: the HiveMind "
+                    "handshake is not complete")
         if message.msg_type == HiveMessageType.BUS:
             ctxt = dict(message.payload.context)
             if "source" not in ctxt:
@@ -478,7 +512,10 @@ class HiveMindHTTPClient(threading.Thread):
                 ctxt["session"]["session_id"] = self.session_id
             if not ctxt["session"].get("site_id"):
                 ctxt["session"]["site_id"] = self.site_id
-            message.payload.context = ctxt
+            payload = message.payload
+            payload.context = ctxt
+            # the payload is a view: only an assignment reaches the frame
+            message.payload = payload
 
         LOG.debug(f"sending to HiveMind: {message.msg_type}")
         binarize = False
@@ -505,6 +542,11 @@ class HiveMindHTTPClient(threading.Thread):
 
         with self._session_lock():
             noise_transport = getattr(self, "noise_transport", None)
+            crypto_key = self.crypto_key
+        if (noise_transport is None and not crypto_key
+                and message.msg_type != HiveMessageType.HANDSHAKE):
+            raise HandshakeNotComplete(
+                f"{message.msg_type} message not sent: the session ended")
         if noise_transport is not None:
             # protocol v3: the Noise transport CipherState replaces the v2
             # AEAD, HELLO included; send_message chunks an oversize payload
@@ -524,14 +566,11 @@ class HiveMindHTTPClient(threading.Thread):
             return
 
         if bitstr is not None:
-            if self.crypto_key:
-                payload = encrypt_bin(self.crypto_key, bitstr.bytes, cipher=self.cipher)
-            else:
-                payload = bitstr.bytes
+            payload = encrypt_bin(crypto_key, bitstr.bytes, cipher=self.cipher)
         else:
             payload = serialize_message(message)
-            if self.crypto_key:
-                payload = encrypt_as_json(self.crypto_key, payload,
+            if crypto_key:
+                payload = encrypt_as_json(crypto_key, payload,
                                           cipher=self.cipher, encoding=self.json_encoding)
 
         url = f"{self.base_url}/send_message"
@@ -629,6 +668,7 @@ class HiveMindHTTPClient(threading.Thread):
         # — writing it back would rewrite the node's own site, and reading it
         # back would silently ignore `client.site_id = ...` set before connect.
         self._site_id = site_id or self._site_id or self.identity.site_id
+        previous = self.protocol
         if protocol is None:
             LOG.debug("Initializing HiveMindSlaveProtocol")
             self.protocol = HiveMindSlaveProtocol(self,
@@ -641,20 +681,22 @@ class HiveMindHTTPClient(threading.Thread):
             if self._site_id is not None:
                 self.protocol.site_id = self._site_id
 
+        if previous is not None and previous is not self.protocol:
+            previous.unbind()
         LOG.info("Connecting to Hivemind")
         self.protocol.bind(bus)
         # A listener restart ends the session without a /disconnect, so the
         # handshake event and the Noise transport of the previous session
         # survive on this object. wait_for_handshake() below would return at
         # once on the stale event, and the first message would be encrypted
-        # against a CipherState the server has already dropped. Only the
-        # client's own session state is cleared here: the protocol above is
-        # the one this connection will use, and resetting it would discard
-        # the site it was just given.
+        # against a CipherState the server has already dropped. A protocol
+        # that is used again would also ignore the new handshake.
         with self._session_lock():
             self.connected.clear()
             self.handshake_event.clear()
             self.noise_transport = None
+            if previous is self.protocol:
+                self.protocol.reset_connection_state()
         url = f"{self.base_url}/connect"
         response = requests.post(url, params={"authorization": self.auth},
                                  timeout=self.http_timeout)
@@ -698,6 +740,7 @@ class HiveMindHTTPClient(threading.Thread):
         finally:
             # even if the POST times out, the local session must not survive
             self._invalidate_local_session()
+            self._release_bus()
 
     def get_messages(self) -> List[str]:
         """Retrieve messages from the HiveMind server."""

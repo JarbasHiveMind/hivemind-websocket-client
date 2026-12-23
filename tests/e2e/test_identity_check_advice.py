@@ -53,6 +53,8 @@ def identity(tmp_path, master):
     identity.default_port = int(port)
     identity.name = "advice-node"
     identity.noise_key = str(tmp_path / "node.key")
+    # only the PSK of a saved password goes to the PSK cache file
+    identity.save()
     return identity
 
 
@@ -93,6 +95,7 @@ def test_a_wrong_password_is_named_when_the_hub_key_is_pinned(tmp_path, identity
     assert _run_test_identity(identity).exit_code == 0
     assert identity.get_pinned_noise_key(_pin_id(identity))
     identity.password = WRONG_PASSWORD
+    identity.save()
     (tmp_path / "node_psks.json").unlink()
     _assert_names_the_password(_run_test_identity(identity))
 

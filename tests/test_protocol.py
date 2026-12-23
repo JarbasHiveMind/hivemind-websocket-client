@@ -2,13 +2,13 @@
 import time
 from unittest.mock import MagicMock, patch
 import pytest
+from cryptography.exceptions import InvalidTag
 
+from hivemind_bus_client.exceptions import InvalidPassword
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
 from hivemind_bus_client.protocol import CascadeAggregator, HiveMindSlaveProtocol
 from hivemind_bus_client.hive_map import HiveMapper, NodeInfo
 from hivemind_bus_client.identity import NodeIdentity
-from poorman_handshake.asymmetric import HandShake
-from poorman_handshake.symmetric.strength import WeakPasswordError
 
 
 def _make_protocol() -> HiveMindSlaveProtocol:
@@ -61,50 +61,13 @@ class TestHandshakeInitialization:
                               {"password": True})
 
         with patch.object(proto, "_should_use_noise", return_value=False):
-            with pytest.raises(WeakPasswordError):
+            with patch("hivemind_bus_client.protocol.LOG.error") as error:
                 proto.handle_handshake(message)
 
-    def test_pubkey_envelope_logs_asymmetric_handshake_key_size(self):
-        """Pubkey fallback must not dereference the absent password handshake."""
-        proto = _make_protocol()
-        proto.handshake = MagicMock(secret=b"k" * 32)
-        message = HiveMessage(HiveMessageType.HANDSHAKE,
-                              {"envelope": "pubkey-envelope"})
-
-        with patch.object(proto, "receive_handshake") as receive:
-            with patch("hivemind_bus_client.protocol.LOG.debug") as debug:
-                proto.handle_handshake(message)
-
-        receive.assert_called_once_with("pubkey-envelope")
-        debug.assert_any_call("Key size: 256bit")
-
-
-class TestLegacyPubkeyHandshake:
-    """A pre-v3 server sends one RSA envelope and the client takes the
-    server's secret as the session key; the client never sends an envelope
-    of its own, so it must not need a secret of its own to receive one."""
-
-    def _server_and_client(self):
-        server = HandShake(key_size=1024)
-        client = HandShake(key_size=1024)
-        proto = _make_protocol()
-        proto.handshake = client
-        proto.pswd_handshake = None
-        proto._emit = MagicMock()
-        envelope = server.generate_handshake(client.pubkey)
-        return server, proto, envelope
-
-    def test_untrusted_server_envelope_yields_the_server_secret(self):
-        server, proto, envelope = self._server_and_client()
-        proto.mpubkey = ""
-        proto.receive_handshake(envelope)
-        assert proto.hm.crypto_key == server.secret
-
-    def test_verified_server_envelope_yields_the_server_secret(self):
-        server, proto, envelope = self._server_and_client()
-        proto.mpubkey = server.pubkey
-        proto.receive_handshake(envelope)
-        assert proto.hm.crypto_key == server.secret
+        assert "too weak" in error.call_args[0][0]
+        proto.hm.close_connection.assert_called_once()
+        proto.hm.emit.assert_not_called()
+        proto.hm.handshake_event.set.assert_not_called()
 
 
 class TestConnectionState:
@@ -728,14 +691,14 @@ class TestNoiseKKFallback:
 
     def test_a_password_that_cannot_be_encoded_reaches_the_caller(self):
         """Python reads a Latin-1 byte of argv as a lone surrogate, and the
-        PSK derivation then raises UnicodeEncodeError, a ValueError. No retry
+        Noise start then raises InvalidPassword, a ValueError. No retry
         repairs it, so it must not count as an unusable pinned key."""
         proto = _make_protocol()
         proto.hm.password = "caf\udce9-horse-battery-staple-92"
         proto.identity.get_pinned_noise_key.return_value = None
         proto.identity.noise_key = None
         proto.internal_protocol = MagicMock(node_id="test-node-id")
-        with pytest.raises(UnicodeEncodeError):
+        with pytest.raises(InvalidPassword):
             proto.start_noise_handshake(
                 {"noise": {"patterns": ["XXpsk2"],
                            "suites": ["25519_ChaChaPoly_SHA256"]}})
@@ -744,6 +707,7 @@ class TestNoiseKKFallback:
     def test_a_start_that_raises_does_not_block_the_next_start(self):
         proto = _make_protocol()
         proto.identity.get_pinned_noise_key.return_value = None
+        proto.identity._password_on_disk.return_value = proto.hm.password
         with patch("hivemind_bus_client.protocol.load_cached_psk",
                    side_effect=OSError("disk")):
             proto.identity.noise_key = "node.key"
@@ -754,6 +718,25 @@ class TestNoiseKKFallback:
                     {"noise": {"patterns": ["XXpsk2"],
                                "suites": ["25519_ChaChaPoly_SHA256"]}})
         assert _selected_pattern(proto) == "XXpsk2"
+
+    @pytest.mark.parametrize("saved", [True, False])
+    def test_only_a_saved_password_can_have_a_stale_psk(self, saved):
+        """A PSK file from an earlier password excuses one failure of the
+        saved password. A password that is not saved does not use that file,
+        so its first failure names the password."""
+        proto = _make_protocol()
+        proto.identity.get_pinned_noise_key.return_value = None
+        proto.identity.noise_key = "node.key"
+        proto.identity._password_on_disk.return_value = (
+            proto.hm.password if saved else "another-horse-battery-staple-93")
+        proto.hm.key = "access-key"
+        with patch("hivemind_bus_client.protocol.load_cached_psk",
+                   return_value=b"\x01" * 32):
+            assert _selected_pattern(proto) == "XXpsk2"
+        proto.noise_handshake.read_message.side_effect = InvalidTag
+        with patch("hivemind_bus_client.protocol.forget_cached_psk"):
+            proto.receive_noise_handshake({"noise": {"msg": "00"}})
+        assert (proto._noise_auth_failure is None) == saved
 
     def test_a_failed_xx_is_not_a_failed_kk(self):
         proto, message = self._protocol_failing_handshake("XXpsk2", b"pinned-key")

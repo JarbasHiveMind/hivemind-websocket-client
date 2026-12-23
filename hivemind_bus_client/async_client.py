@@ -50,13 +50,15 @@ from hivemind_bus_client.encryption import (SupportedCiphers,
                                             encrypt_bin, hybrid_encrypt)
 from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
 from hivemind_bus_client.noise import NoiseTransportFailed
-from hivemind_bus_client.exceptions import MetadataTooLarge
+from hivemind_bus_client.exceptions import HandshakeNotComplete, MetadataTooLarge
 from hivemind_bus_client.keepalive import websocket_keepalive_options
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
 from hivemind_bus_client.serialization import (BINARY_ENCODABLE_TYPES,
                                                HiveMindBinaryPayloadType,
-                                               decode_bitstring, get_bitstring)
-from hivemind_bus_client.util import (parse_text_frame, serialize_message,
+                                               decode_bitstring, get_bitstring,
+                                               is_handshake_frame)
+from hivemind_bus_client.util import (check_password, parse_text_frame,
+                                     serialize_message,
                                      unencrypted_frame_allowed)
 
 
@@ -138,9 +140,16 @@ class AsyncHiveMessageBusClient:
         await bus.close()
     """
 
+    # True from a refused cleartext message until the next connection opens:
+    # frames that are already in the receive buffer arrive before the close
+    _refused_cleartext = False
+
     #: Older async clients pinned the server key under its ``node_id``. The
     #: slave protocol checks that pin when there is no host:port pin.
     reads_node_id_pin = True
+
+    # seconds emit() waits for the handshake of an open connection
+    _EMIT_HANDSHAKE_TIMEOUT = 10.0
 
     def __init__(self,
                  key: Optional[str] = None,
@@ -208,6 +217,8 @@ class AsyncHiveMessageBusClient:
         self.emitter = EventEmitter()
         self._ws: Optional["websockets.WebSocketClientProtocol"] = None
         self._receive_task: Optional[asyncio.Task] = None
+        # the event loop of connect(), for senders on other threads
+        self.loop: Optional[asyncio.AbstractEventLoop] = None
         self.protocol = None  # bound in connect()
 
         # Reconnecting cannot fix a wrong key or password: the credentials do
@@ -234,6 +245,7 @@ class AsyncHiveMessageBusClient:
         # identity. Writing them back overwrote the node's own access key,
         # password and name on the first save — and pinning a peer key saves.
         self._password = self._password or self.identity.password
+        check_password(self._password)
         self._access_key = self._access_key or self.identity.access_key
         self._host = self._host or self.identity.default_master
         self._port = self._port or self.identity.default_port
@@ -263,6 +275,7 @@ class AsyncHiveMessageBusClient:
 
     @password.setter
     def password(self, val: str):
+        check_password(val)
         self._password = val
 
     @property
@@ -317,6 +330,7 @@ class AsyncHiveMessageBusClient:
         """
         from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 
+        self.loop = asyncio.get_running_loop()
         # Fail closed before the handshake: the first Noise contact must pin
         # the server key, and an identity that refuses to persist cannot.
         self.identity._refuse_if_it_would_create_the_shared_file("pin a server key in")
@@ -326,6 +340,8 @@ class AsyncHiveMessageBusClient:
         # back would silently ignore `client.site_id = ...` set before connect.
         self._site_id = site_id or self._site_id or self.identity.site_id
 
+        previous = self.protocol
+        same_protocol = protocol is not None and protocol is previous
         if protocol is None:
             LOG.debug("Initializing HiveMindSlaveProtocol")
             self.protocol = HiveMindSlaveProtocol(
@@ -339,6 +355,9 @@ class AsyncHiveMessageBusClient:
             self.protocol.identity = self.identity
             if self._site_id is not None:
                 self.protocol.site_id = self._site_id
+
+        if previous is not None and previous is not self.protocol:
+            previous.unbind()
 
         endpoint = self.config
         url = self.build_url(
@@ -357,12 +376,21 @@ class AsyncHiveMessageBusClient:
             # A re-connect (or a connect after an unclosed drop) must not leave
             # the previous websocket and receive task running: tear them down
             # first, otherwise both orphaned objects keep consuming the socket.
+            if self._ws is not None:
+                # the previous session must not make the new socket look ready
+                self.connected_event.clear()
+                self.handshake_event.clear()
+                self.crypto_key = None
+                self.noise_transport = None
+                if same_protocol:
+                    self.protocol.reset_connection_state()
             await self._teardown_transport()
             self._auth_rejected = None
             self._auth_rejected_event.clear()
             self._ws = await websockets.connect(
                 url, ssl=ssl_ctx, **self._websocket_keepalive_options()
             )
+            self._refused_cleartext = False
             if self.protocol is not None:
                 self.protocol.connection_opened()
             self.connected_event.set()
@@ -432,6 +460,7 @@ class AsyncHiveMessageBusClient:
                 # protocol reused across connections must not carry the
                 # previous session's handshake state into the next one
                 self.protocol.reset_connection_state()
+                self.protocol.release_bus()
             await self._teardown_transport()
         self.emitter.emit("close")
 
@@ -562,6 +591,8 @@ class AsyncHiveMessageBusClient:
 
     def on_message(self, message):
         """Decode + dispatch a single WS frame. Mirrors the sync client."""
+        if self._refused_cleartext:
+            return
         if self.noise_transport is not None:
             # protocol v3: every post-handshake message is a Noise transport
             # message; there is no cleartext v3 session (CRYPTO-1 §3.4.5)
@@ -594,6 +625,12 @@ class AsyncHiveMessageBusClient:
                 # before the handshake completes may arrive in cleartext
                 LOG.error("dropping an unencrypted message on an encrypted session")
                 return
+        elif not is_handshake_frame(message):
+            self._refused_cleartext = True
+            LOG.error("refusing a frame that is not a HELLO or HANDSHAKE "
+                      "before the handshake, closing connection")
+            asyncio.ensure_future(self.close_connection())
+            return
 
         if isinstance(message, (bytes, bytearray)):
             try:
@@ -733,7 +770,9 @@ class AsyncHiveMessageBusClient:
     async def emit(self, message: Union[MycroftMessage, HiveMessage],
                    binary_type: HiveMindBinaryPayloadType = HiveMindBinaryPayloadType.UNDEFINED):
         """Send a HiveMessage (or Mycroft Message wrapped as BUS) to the
-        HiveMind. Awaits the connection if not yet open.
+        HiveMind. Awaits the connection if not yet open, then the handshake
+        (HIVEMIND-CRYPTO-1 §3). Raises ``HandshakeNotComplete`` when no session
+        exists after ``_EMIT_HANDSHAKE_TIMEOUT`` seconds; nothing was sent.
 
         Performs the same routing-context injection, optional binary
         framing, and optional encryption as the sync client.
@@ -750,6 +789,16 @@ class AsyncHiveMessageBusClient:
                     f"Can not send messages before opening the websocket "
                     f"connection. Failed to emit: {message.serialize()}")
 
+        if (message.msg_type not in (HiveMessageType.HANDSHAKE, HiveMessageType.HELLO)
+                and not self.handshake_event.is_set()):
+            try:
+                await asyncio.wait_for(self.handshake_event.wait(),
+                                       timeout=self._EMIT_HANDSHAKE_TIMEOUT)
+            except asyncio.TimeoutError:
+                raise HandshakeNotComplete(
+                    f"{message.msg_type} message not sent: the HiveMind "
+                    "handshake is not complete") from None
+
         try:
             # Auto-inject routing context for BUS messages
             if message.msg_type == HiveMessageType.BUS:
@@ -764,8 +813,13 @@ class AsyncHiveMessageBusClient:
                 if not ctx["session"].get("site_id"):
                     ctx["session"]["site_id"] = self.site_id
                 message.payload = payload
-                # also surface to internal-bus subscribers
-                self.internal_bus.emit(message.payload)
+                # also surface to internal-bus subscribers, except when the
+                # slave protocol would read the message there and send it again
+                internal = getattr(self.protocol, "internal_protocol", None)
+                if not (internal is not None
+                        and internal.bus is self.internal_bus
+                        and internal.is_for_master(payload)):
+                    self.internal_bus.emit(message.payload)
 
             LOG.debug(f"sending to HiveMind: {message.msg_type}")
 
@@ -793,16 +847,19 @@ class AsyncHiveMessageBusClient:
                         raise
                     LOG.warning(f"sending {message.msg_type} as a text frame: {e}")
 
+            if (self.noise_transport is None and not self.crypto_key
+                    and message.msg_type != HiveMessageType.HANDSHAKE):
+                raise HandshakeNotComplete(
+                    f"{message.msg_type} message not sent: the session ended")
+
             if bitstr is not None:
                 if self.noise_transport is not None:
                     # protocol v3: Noise transport CipherState (replay
                     # resistant sequential nonces) replaces the v2 AEAD
                     payload_bytes = self.noise_transport.encrypt_frame(bitstr.bytes)
-                elif self.crypto_key:
+                else:
                     payload_bytes = encrypt_bin(self.crypto_key, bitstr.bytes,
                                                 cipher=self.cipher)
-                else:
-                    payload_bytes = bitstr.bytes
                 await self._ws.send(payload_bytes)
             else:
                 ws_payload = serialize_message(message)
