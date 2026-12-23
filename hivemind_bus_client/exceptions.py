@@ -43,6 +43,10 @@ class HiveMindConnectionError(ConnectionError, HiveMindException):
     """ Could not connect to the HiveMind"""
 
 
+class HandshakeNotComplete(HiveMindConnectionError, RuntimeError):
+    """ The message was not sent: no session exists to encrypt it """
+
+
 class SecureConnectionFailed(HiveMindConnectionError):
     """ Could not connect by SSL """
 

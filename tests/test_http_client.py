@@ -14,6 +14,11 @@ def _client():
     client = object.__new__(HiveMindHTTPClient)
     client.connected = MagicMock(is_set=lambda: True)
     client.crypto_key = None
+    # leaves each frame readable, so a test can check it
+    client.noise_transport = MagicMock(
+        send_message=lambda data, send, **_: send(data.encode()))
+    client.handshake_event = threading.Event()
+    client.handshake_event.set()
     client.compress = False
     client.binarize = False
     client.protocol = MagicMock(binarize=False)

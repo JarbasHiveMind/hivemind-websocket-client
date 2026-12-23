@@ -1,3 +1,4 @@
+import asyncio
 import json
 import random
 import socket
@@ -33,7 +34,7 @@ from hivemind_bus_client.encryption import (
     encrypt_bin,
     hybrid_encrypt,
 )
-from hivemind_bus_client.exceptions import MetadataTooLarge
+from hivemind_bus_client.exceptions import HandshakeNotComplete, MetadataTooLarge
 from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
 from hivemind_bus_client.keepalive import websocket_keepalive_options
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
@@ -155,6 +156,9 @@ class HiveMessageBusClient(OVOSBusClient):
     # unreachable master) emit() must fail fast rather than block its caller,
     # since callers include event-loop code (see emit() docstring).
     _EMIT_NOT_CONNECTED_GRACE = 0.05
+
+    # seconds emit() waits for the handshake of an open connection
+    _EMIT_HANDSHAKE_TIMEOUT = 10.0
 
     # The session state record the hub last returned for this client's own
     # session_id (OVOS-SESSION-1 §2.1). Override fields such as pipeline and
@@ -372,7 +376,13 @@ class HiveMessageBusClient(OVOSBusClient):
         if protocol is not None:
             protocol.connection_opened()
         self.connected_event.set()
-        self.emitter.emit("open")
+        # An application callback that raises here, for example because it
+        # emits before the handshake, must not close the connection.
+        try:
+            self.emitter.emit("open")
+        except Exception as emitter_error:  # noqa: BLE001
+            LOG.exception("Failed to emit websocket open event: %s",
+                          emitter_error)
         # Restore reconnect timer to 5 seconds on sucessful connect
         self.retry = 5
 
@@ -1129,6 +1139,30 @@ class HiveMessageBusClient(OVOSBusClient):
                 return True
         return False
 
+    def _wait_for_session(self, message: HiveMessage) -> None:
+        """Wait until the handshake is complete (HIVEMIND-CRYPTO-1 §3).
+
+        Raises:
+            HandshakeNotComplete: no session exists after the limit.
+        """
+        if (message.msg_type in (HiveMessageType.HANDSHAKE, HiveMessageType.HELLO)
+                or self.handshake_event.is_set()):
+            return
+        timeout = self._EMIT_HANDSHAKE_TIMEOUT
+        if current_thread() is self._get_worker_thread():
+            # this thread receives the handshake frames: a wait blocks them
+            timeout = 0
+        else:
+            try:
+                asyncio.get_running_loop()
+                timeout = self._EMIT_NOT_CONNECTED_GRACE
+            except RuntimeError:
+                pass  # no event loop to block on this thread
+        if not self.handshake_event.wait(timeout):
+            raise HandshakeNotComplete(
+                f"{message.msg_type} message not sent: the HiveMind handshake "
+                "is not complete")
+
     def emit(self, message: Union[MycroftMessage, HiveMessage],
              binary_type: HiveMindBinaryPayloadType = HiveMindBinaryPayloadType.UNDEFINED):
         """
@@ -1147,6 +1181,9 @@ class HiveMessageBusClient(OVOSBusClient):
             ValueError: If the client has not been started with run_forever() and the connection is not ready.
             RuntimeError: If the transport is down (eg. master unreachable) and does not
                           come up within a brief grace window.
+            HandshakeNotComplete: If the connection is open and the handshake does
+                          not complete in time. This is also a RuntimeError and a
+                          ConnectionError. Nothing was sent.
 
         Note:
             When the connection is not currently open, this method waits only a short,
@@ -1160,6 +1197,11 @@ class HiveMessageBusClient(OVOSBusClient):
             that merely races a connection that is finishing its handshake succeed,
             without parking an ioloop for multiple seconds on the common "peer is
             unreachable" case.
+
+            On an open connection the method waits up to ``_EMIT_HANDSHAKE_TIMEOUT``
+            seconds for the handshake. On a thread that runs an event loop it waits
+            only the short grace window. On the thread that receives the handshake
+            frames it does not wait.
         """
         if isinstance(message, MycroftMessage):
             message = HiveMessage(msg_type=HiveMessageType.BUS,
@@ -1171,6 +1213,7 @@ class HiveMessageBusClient(OVOSBusClient):
                                  'before emitting messages')
             if not self.connected_event.wait(self._EMIT_NOT_CONNECTED_GRACE):
                 raise RuntimeError(f"Can not send messages before opening the websocket connection. Failed to emit : {message.serialize()}")
+        self._wait_for_session(message)
 
         try:
             # auto inject context for proper routing, this is confusing for
@@ -1239,30 +1282,34 @@ class HiveMessageBusClient(OVOSBusClient):
                         raise
                     LOG.warning(f"sending {message.msg_type} as a text frame: {e}")
 
+            # a disconnect on another thread clears both; read each one once
+            noise_transport, crypto_key = self.noise_transport, self.crypto_key
+            if (noise_transport is None and not crypto_key
+                    and message.msg_type != HiveMessageType.HANDSHAKE):
+                raise HandshakeNotComplete(
+                    f"{message.msg_type} message not sent: the session ended")
+
             if bitstr is not None:
-                if self.noise_transport is not None:
+                if noise_transport is not None:
                     # protocol v3: Noise transport CipherState (replay
                     # resistant sequential nonces) replaces the v2 AEAD;
                     # send_message chunks an oversize payload transparently
-                    self.noise_transport.send_message(
+                    noise_transport.send_message(
                         bitstr.bytes,
                         lambda b: self.client.send(b, ABNF.OPCODE_BINARY))
                     return
-                elif self.crypto_key:
-                    ws_payload = encrypt_bin(self.crypto_key, bitstr.bytes, cipher=self.cipher)
-                else:
-                    ws_payload = bitstr.bytes
+                ws_payload = encrypt_bin(crypto_key, bitstr.bytes, cipher=self.cipher)
                 self.client.send(ws_payload, ABNF.OPCODE_BINARY)
             else:
                 ws_payload = serialize_message(message)
-                if self.noise_transport is not None:
+                if noise_transport is not None:
                     # v3 sessions are always encrypted, HELLO included
-                    self.noise_transport.send_message(
+                    noise_transport.send_message(
                         ws_payload,
                         lambda b: self.client.send(b, ABNF.OPCODE_BINARY))
                     return
-                if self.crypto_key:
-                    ws_payload = encrypt_as_json(self.crypto_key, ws_payload,
+                if crypto_key:
+                    ws_payload = encrypt_as_json(crypto_key, ws_payload,
                                                  cipher=self.cipher, encoding=self.json_encoding)
                 self.client.send(ws_payload)
 
