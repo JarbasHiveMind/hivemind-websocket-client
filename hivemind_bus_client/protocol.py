@@ -363,7 +363,7 @@ class HiveMindSlaveProtocol:
     _server_hello_payload: Optional[dict] = field(default=None, repr=False)
     _server_handshake_payload: Optional[dict] = field(default=None, repr=False)
     # A fresh-XXpsk2 authentication failure, retained across socket resets for
-    # bounded waiters. It is not a wire rejection and does not stop reconnects.
+    # bounded waiters, until the next connection attempt.
     _noise_auth_failure: Optional[str] = field(default=None, repr=False)
     # True when this attempt used a cached PSK. Its failure may be a stale cache.
     _noise_psk_from_cache: bool = field(default=False, repr=False)
@@ -795,6 +795,9 @@ class HiveMindSlaveProtocol:
         if server_selection.get("encoding"):
             self.hm.json_encoding = server_selection["encoding"]
 
+        # KKpsk0 ends with a message of the server, which checked our key
+        # before it. XXpsk2 ends with ours, which the server can still refuse.
+        transport.peer_confirmed = self._noise_pattern == NOISE_PATTERN_KK
         self.hm.noise_transport = transport  # session encryption from here on
         self.noise_handshake = None
         self._noise_established = True
@@ -832,8 +835,8 @@ class HiveMindSlaveProtocol:
 
         The server does not send a Noise error for a KK it cannot complete: it
         closes with 1008. That close is not a refused identity. The client
-        retries once with ``XXpsk2``, so a close that ends such an attempt must
-        not stop the client. A refusal of the ``XXpsk2`` retry still does.
+        retries once with ``XXpsk2``, so a close that ends such an attempt is
+        not a refusal. A close that ends the ``XXpsk2`` retry is one.
         """
         return self._kk_failure_close_pending or self._is_failed_kk_attempt()
 
@@ -896,13 +899,11 @@ class HiveMindSlaveProtocol:
             "with XXpsk2, which must present the same key.")
 
     def _latch_refusal(self, reason: str) -> None:
-        """Stop the client after it refused the server itself.
+        """Tell the client that it refuses this server, and why.
 
-        A pinned-key mismatch does not go away on the next attempt: the
-        same server presents the same key. Reconnecting only repeats the
-        refusal every few seconds. The client stops, as it does when the
-        server refuses the credentials, and the reason names the command
-        that repairs a legitimate key change.
+        The reason names the command that repairs a legitimate key change.
+        The sync client checks the server again slowly. The async client has
+        no reconnect loop and stops.
         """
         latch = getattr(self.hm, "latch_refusal", None)
         if not callable(latch):
@@ -912,7 +913,7 @@ class HiveMindSlaveProtocol:
             if asyncio.iscoroutine(result):
                 asyncio.ensure_future(result)
         except Exception:
-            LOG.exception("failed to stop the client after a refusal")
+            LOG.exception("failed to report a refusal to the client")
 
     def _abort_noise(self, reason: str):
         """Fatal handshake failure — reject the connection (§3.4.3).

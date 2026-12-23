@@ -40,7 +40,7 @@ def _mismatch(proto: HiveMindSlaveProtocol) -> None:
         proto.receive_noise_handshake({"noise": {"msg": (b"x" * 16).hex()}})
 
 
-class TestPinMismatchStopsTheClient:
+class TestPinMismatchIsRefused:
     def test_the_protocol_latches_a_refusal_that_names_forget_server(self):
         proto = _protocol()
         _mismatch(proto)
@@ -63,14 +63,14 @@ class TestPinMismatchStopsTheClient:
             proto.receive_noise_handshake({"noise": {"msg": (b"x" * 16).hex()}})
         proto.hm.latch_refusal.assert_not_called()
 
-    def test_the_sync_client_stops_reconnecting(self):
+    def test_the_sync_client_reports_the_refusal_and_keeps_checking(self):
         node = object.__new__(HiveMessageBusClient)
         node._auth_rejected = None
         node.emitter = MagicMock()
         node.close = MagicMock()
         node.latch_refusal("key mismatch, run 'hivemind-client forget-server'")
         assert "forget-server" in node._auth_rejected
-        node.close.assert_called_once()
+        node.close.assert_not_called()
         node.emitter.emit.assert_called_once_with(
             "auth_rejected", node._auth_rejected)
 

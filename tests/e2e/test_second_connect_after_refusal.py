@@ -14,8 +14,6 @@ from hivemind_bus_client.identity import NodeIdentity
 PASSWORD = "right-horse-battery-staple-92"
 
 
-@pytest.mark.xfail(strict=True, raises=ConnectionRefusedError,
-                   reason="hivemind-websocket-client#399")
 def test_a_second_connect_forgets_the_old_refusal(tmp_path):
     """The first handshake of a slow computer takes longer than one wait."""
     builder = TopologyBuilder()

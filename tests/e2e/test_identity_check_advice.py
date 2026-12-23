@@ -202,9 +202,11 @@ def test_a_retry_during_a_slow_derivation_keeps_the_first_handshake(identity):
             client.close()
 
 
-def test_an_outage_after_a_recovery_is_not_a_wrong_password(master, identity):
+def test_an_outage_after_a_recovery_is_not_a_wrong_password(master, identity, monkeypatch):
     """The client recovers from a wrong password when the password is
     corrected. A later outage is an outage, not a wrong password."""
+    # longer than the wait of connect(), so no attempt uses the old password
+    monkeypatch.setattr("hivemind_bus_client.client.REFUSED_RETRY_INTERVAL", 8)
     identity.password = WRONG_PASSWORD
     client = HiveMessageBusClient(identity=identity)
     try:

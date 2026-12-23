@@ -7,7 +7,7 @@ verify: for s in 'could not reach HiveMind within' 'HiveMind refused this identi
 see: contributing.md
 -->
 
-This page lists the errors that you can see when you connect, with the cause of each one and the fix. Start with `hivemind-client --app <name> test-identity`, because it reports one error line in place of a reconnect loop.
+This page lists the errors that you can see when you connect, with the cause of each one and the fix. Start with `hivemind-client --app <name> test-identity`, because it reports one error line and then stops.
 
 ## Example
 
@@ -33,11 +33,27 @@ Check the access key and password with 'hivemind-client set-identity', and confi
 Error: HiveMind refused this identity: invalid api key
 ```
 
-The hub closed the connection with code 1008. The access key is not in the hub database, or the hub revoked it. The client does not reconnect, because the same key fails each time. In Python, `connect()` raises `ConnectionRefusedError`.
+The server closed the connection with code 1008. The access key is not in the database of hivemind-core, or the operator revoked it. `HiveMessageBusClient` tries again after 60 to 90 seconds and logs the reason each time:
 
-Fix: run `hivemind-core list-clients` on the hub. Then store the right key with `hivemind-client --app <name> set-identity --key <key>`.
+```text
+ERROR - HiveMind refused this identity: invalid api key. Check that the client is registered on the server (hivemind-core list-clients) and that it uses the same access key (hivemind-client set-identity). The client keeps trying slowly
+```
 
-A 1008 close on a session that was already established is a protocol error, not a refusal. The client logs a warning and reconnects.
+If you add the key on the server, the application connects without a restart. In Python, `connect()` waits for that. With `handshake_max_retries` it raises `ConnectionRefusedError`.
+
+Fix: run `hivemind-core list-clients` on the hub. If the key of the client is in the list, do nothing more. If not, store the right key with `hivemind-client --app <name> set-identity --key <key>` and start the application again.
+
+A 1008 close on a session that was already established is a protocol error, not a refusal. The client logs a warning and reconnects after a few seconds.
+
+## The server pinned another key for this client
+
+```text
+ERROR - HiveMind refused this identity: client Noise static key contradicts the pinned key. If this client was reinstalled or moved, run 'hivemind-core reset-noise-pin <client id>' on the server. If not, another device uses its access key. The client keeps trying slowly
+```
+
+hivemind-core stores the Noise key of each client at the first connection. A client that you reinstall makes a new key.
+
+Fix: get the ID of the client from `hivemind-core list-clients`, then run `hivemind-core reset-noise-pin <client id>` on the server. The client connects by itself in 2 minutes or less. If you did not reinstall or move the client, find the other device that uses its access key first.
 
 ## A wrong password
 
@@ -62,14 +78,14 @@ In Python, a wrong password has these results:
 
 | Call | Result |
 | :--- | :--- |
-| `HiveMessageBusClient.connect(handshake_max_retries=3)` | Raises `ConnectionRefusedError` with the reason `the password is wrong`. The client continues to reconnect in the background. |
-| `HiveMessageBusClient.connect()` | Reconnects until the server refuses the access key, then raises `ConnectionRefusedError` with the reason `too many failed handshakes`. |
+| `HiveMessageBusClient.connect(handshake_max_retries=3)` | Raises `ConnectionRefusedError` with the reason `the password is wrong`. The client continues to try in the background, after 60 to 90 seconds each time. |
+| `HiveMessageBusClient.connect()` | Waits, and tries again after 60 to 90 seconds each time. The log has the reason. |
 | `AsyncHiveMessageBusClient.connect(handshake_max_retries=3)` | Raises `RuntimeError("timed out waiting for handshake")`, which is also the error of a slow server. `test-identity` finds the cause. |
 | `AsyncHiveMessageBusClient.connect()` | Does not return. Pass `handshake_max_retries`. |
 
-When the server already refuses the access key, both `HiveMessageBusClient` calls raise `ConnectionRefusedError` with the reason `too many failed handshakes`. The two `AsyncHiveMessageBusClient` calls do the same only when the identity has no [pinned key](security.md#server-key-pinning) for this server. An identity that connected before has one. The async calls then give the results of the table, also with the correct password ([#348](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/348)). After `too many failed handshakes`, wait 60 seconds and connect with a new client.
+When the server already refuses the access key, `HiveMessageBusClient.connect(handshake_max_retries=3)` raises `ConnectionRefusedError` with the reason `too many failed handshakes`. The two `AsyncHiveMessageBusClient` calls do the same only when the identity has no [pinned key](security.md#server-key-pinning) for this server. An identity that connected before has one. The async calls then give the results of the table, also with the correct password ([#348](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/348)). After `too many failed handshakes`, wait 60 seconds and connect with a new async client. `HiveMessageBusClient` waits by itself, and its attempt during the block does not count as a failed handshake.
 
-The background reconnect of `HiveMessageBusClient` stops when you call `close()` or when the server refuses the access key. It does not start again by itself. `AsyncHiveMessageBusClient` has no background reconnect. When you catch the error, call `close()`, or `await client.close()` for the async client. Then make a new client with the correct password. `HiveMessageBusClient` keeps the reason of an earlier refusal. A second `connect()` on the same client raises that old reason when the handshake takes more than 5 seconds ([#399](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/399)).
+The background reconnect of `HiveMessageBusClient` stops only when you call `close()`. `AsyncHiveMessageBusClient` has no background reconnect. When you catch the error, call `close()`, or `await client.close()` for the async client. Then make a new client with the correct password.
 
 ## The hub does not answer
 

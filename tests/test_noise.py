@@ -218,7 +218,9 @@ class TestPskPassthrough(unittest.TestCase):
         bob.read_message(m3)
         ta, tb = NoiseTransport(alice), NoiseTransport(bob)
         ct = ta.encrypt_frame("payload")
+        self.assertFalse(tb.peer_confirmed)
         self.assertEqual(tb.decrypt_frame(ct), "payload")
+        self.assertTrue(tb.peer_confirmed)
 
     def test_psk_skips_derivation(self):
         psk = derive_psk("s3cr3t", node_id="server")

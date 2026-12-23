@@ -71,8 +71,6 @@ def _the_password_is_wrong(client, socket):
     client.on_close(socket, None, None)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#413")
 @pytest.mark.parametrize("end", [
     _server_refuses, _client_refuses_the_server_key, _the_password_is_wrong])
 def test_a_refused_client_makes_one_attempt_in_each_window_of_the_server(end):
@@ -102,8 +100,6 @@ def test_an_old_wrong_password_does_not_slow_down_an_outage():
     ("handshake failure: InvalidTag", "password"),
     ("a reason of a later release", "access key and the password"),
 ])
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#413")
 def test_each_reason_has_one_line_that_names_the_repair(reason, repair):
     with patch.object(client_module.LOG, "error") as log:
         _waits(lambda c, s: c.on_close(s, 1008, reason), attempts=1)

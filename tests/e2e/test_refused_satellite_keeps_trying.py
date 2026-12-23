@@ -99,8 +99,6 @@ def satellite(tmp_path, master, monkeypatch):
         one.client.close()
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#413")
 def test_a_key_added_after_three_refusals_connects_the_satellite(master, satellite):
     """The operator starts the satellite first and adds its key later."""
     master.register_satellite("other-key", password=PASSWORD, allowed_types=ALLOWED)
@@ -126,8 +124,6 @@ def test_a_key_added_after_three_refusals_connects_the_satellite(master, satelli
     assert other.refusals == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#413")
 def test_a_refusal_by_the_limit_ends_and_is_not_a_failed_login(master, satellite):
     """A reinstalled satellite has a Noise key that the server did not pin."""
     limiter = HandshakeFailureLimiter(limit=2, window=5)
@@ -149,8 +145,6 @@ def test_a_refusal_by_the_limit_ends_and_is_not_a_failed_login(master, satellite
     assert _wait_for(lambda: moved.connected)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#413")
 def test_a_changed_server_key_is_refused_until_the_pinned_key_is_back(master, satellite):
     """The satellite never accepts the other key, and only keeps checking."""
     master.register_satellite("pinned-key", password=PASSWORD)

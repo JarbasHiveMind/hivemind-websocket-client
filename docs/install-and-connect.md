@@ -201,7 +201,16 @@ Constructor arguments of `HiveMessageBusClient` (`hivemind_bus_client/client.py`
 | `websocket_connect_timeout` | `WEBSOCKET_CONNECT_TIMEOUT` | Seconds before a stalled connection attempt is dropped. `None` or `0` disables it. |
 | `websocket_ping_interval`, `websocket_ping_timeout` | `None` | WebSocket keepalive. |
 
-`connect(bus=FakeBus(), protocol=None, site_id=None, handshake_max_retries=None)` retries the handshake forever when `handshake_max_retries` is `None`. Each retry waits 5 seconds. A refused access key raises `ConnectionRefusedError` at once, and the client does not reconnect. With `HiveMessageBusClient`, a wrong password also raises `ConnectionRefusedError`. With `handshake_max_retries`, that takes a few seconds. Without it, the client reconnects until the server refuses the access key for too many failed handshakes. [A wrong password](troubleshooting.md#a-wrong-password) gives the result for each client and the recovery steps.
+`connect(bus=FakeBus(), protocol=None, site_id=None, handshake_max_retries=None)` retries the handshake forever when `handshake_max_retries` is `None`. Each retry waits 5 seconds.
+
+When the server refuses the access key or the password, `HiveMessageBusClient` logs the reason and tries again after 60 to 90 seconds. It continues until you call `close()`. If you add the access key on the server later, the client connects without a restart. The result of `connect()` depends on the bound:
+
+- With no `handshake_max_retries`, `connect()` waits until the server accepts the client.
+- With `handshake_max_retries`, `connect()` raises `ConnectionRefusedError` with the reason after a few seconds. The client continues to try in the background.
+
+The client emits `auth_rejected` with the reason for each refusal of the access key or the server key: `client.emitter.on("auth_rejected", handler)`. An application that must stop after a refusal calls `client.close()` in that handler.
+
+`AsyncHiveMessageBusClient` and `HiveMindHTTPClient` do not connect again after a refusal. [A wrong password](troubleshooting.md#a-wrong-password) gives the result for each client and the recovery steps.
 
 The client adds two handlers to the bus that you give to `connect()`. `close()` removes them, and `shutdown()` or `disconnect()` on the HTTP client does the same. Your own handlers stay. A second `connect()` on a sync client that runs raises `RuntimeError` and changes nothing.
 
