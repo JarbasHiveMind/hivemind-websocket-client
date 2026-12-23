@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.14a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.14a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.13a1...1.3.14a1)
+
+**Merged pull requests:**
+
+- fix: remove the listener of a request that is not sent [\#391](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/391) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.13a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.13a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.12a2...1.3.13a1)
