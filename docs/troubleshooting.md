@@ -69,7 +69,7 @@ In Python, a wrong password has these results:
 
 When the server already refuses the access key, both `HiveMessageBusClient` calls raise `ConnectionRefusedError` with the reason `too many failed handshakes`. The two `AsyncHiveMessageBusClient` calls do the same only when the identity has no [pinned key](security.md#server-key-pinning) for this server. An identity that connected before has one. The async calls then give the results of the table, also with the correct password ([#348](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/348)). In both cases, wait 60 seconds and connect with a new client.
 
-The background reconnect of `HiveMessageBusClient` stops when you call `close()` or when the server refuses the access key. It does not start again by itself. `AsyncHiveMessageBusClient` has no background reconnect. For both clients, call `close()` when you catch the error, then make a new client with the correct password. A second `connect()` on the same client is not reliable ([#346](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/346)).
+The background reconnect of `HiveMessageBusClient` stops when you call `close()` or when the server refuses the access key. It does not start again by itself. `AsyncHiveMessageBusClient` has no background reconnect. For both clients, call `close()` when you catch the error, then make a new client with the correct password. `HiveMessageBusClient` keeps the reason of an earlier refusal. A second `connect()` on the same client raises that old reason when the handshake takes more than 5 seconds ([#399](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/399)).
 
 ## The hub does not answer
 
