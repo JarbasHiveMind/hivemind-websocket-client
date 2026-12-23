@@ -49,7 +49,7 @@ When the password is correct and hivemind-core has a new key, `forget-server` re
    5. Wait one minute, then start the applications again.
 4. To change the password, change it on the server first, then on the client. hivemind-core has no command that changes a password, and `add-client` refuses an access key that exists:
    1. On the client, stop every application that uses the identity.
-   2. On the server, run `hivemind-core list-clients`. Write down the ID and the access key of the client. Write down its permissions and its `blacklist-*` settings too, because this list does not show them and the next command removes them.
+   2. On the server, run `hivemind-core export-clients`. Write down the ID, the administrator status and the full access key of the client. `list-clients` shortens the key in a narrow terminal. Write down its permissions and its `blacklist-*` settings too, because this list does not show them and the next command removes them.
    3. Run `hivemind-core delete-client <ID>`. Then run `hivemind-core add-client` with the same access key, the new password, and `--allow` for each message type. Add `--admin true` and `--metadata '<json>'` if the client had them. Then repeat the `blacklist-*` commands of this client, because `add-client` does not restore blocked rights. Give these commands the access key in place of the ID, because the client has a different ID.
    4. On the client, run `hivemind-client --app <name> set-identity --password <password>`. It also clears the PSK cache. For an application that reads the shared file, write `--shared` in place of `--app <name>`. If the application passes the password to the client itself, change it there and do not run this command.
    5. Wait one minute, then start the applications again. Without the wait, hivemind-core can refuse the access key if an application used the wrong password before you stopped it.
@@ -60,12 +60,12 @@ The hub sends `HELLO` and `HANDSHAKE` in cleartext. `HANDSHAKE` lists the hub's 
 
 In the legacy handshake, the client and the server each send an envelope: a random number and a hash of the password with that number. The client logs an error and closes the connection when the envelope of the server does not agree with the password, also when the server stores no password for the access key. It also refuses to start with a password that is too weak. [Troubleshooting: the client refuses the legacy handshake](troubleshooting.md#the-client-refuses-the-legacy-handshake) has the messages and the repair.
 
-The sync, async and HTTP clients of `hivemind-bus-client` 1.3.7a1 and later refuse a server that stores no password for the access key. They also refuse the legacy handshake when the password is weak. In 1.3.5a1 and 1.3.6a1, all three clients connected to a server that stored no password for the access key, and the async client and the HTTP client connected with a weak password.
+The sync, async and HTTP clients of `hivemind-bus-client` 1.3.7a1 and later refuse a server that stores no password for the access key. They also refuse the legacy handshake when the password is weak. In 1.2.15a1 to 1.3.6a1, all three clients connected to a server that stored no password for the access key. In 1.3.5a1 and 1.3.6a1, the async client and the HTTP client also connected with a weak password.
 
 The legacy handshake does not authenticate the server:
 
 - The client can report a session with a server that does not know the password. That server cannot read the messages, but the messages do not reach the correct server.
-- A server that receives the envelope of the client can try passwords against it, and so can a person who reads the traffic of a `ws://` connection. With the password, they can read the messages. A long random password prevents this.
+- A server that receives the envelope of the client can try passwords against it, and so can a person who reads the traffic of a `ws://` or `http://` connection. With the password, they can read the messages. A long random password prevents this.
 - The client does not compare the server with its pin in this handshake. The server selects the protocol before the client can authenticate it, and no client setting refuses the legacy handshake. A correct server with protocol 3 thus does not prevent the legacy handshake with another machine that answers at the same address ([issue #362, a protocol 2 offer avoids the pin](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/362)).
 
 ```mermaid
