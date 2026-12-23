@@ -87,7 +87,8 @@ def test_a_malformed_envelope_is_dropped_instead_of_raising():
 def test_the_timed_retry_does_not_open_the_window_for_an_envelope():
     # wait_for_handshake calls start_handshake after 5 s without an answer;
     # a peer that holds its envelope back past that retry must still be refused
-    proto = _protocol(crypto_key=PRESHARED, password=True)
+    proto = _protocol(crypto_key=PRESHARED)
+    proto.handshake.secret = b"attacker-chosen-key"
     proto.start_handshake()
     assert proto._emit.called                  # the retry still resends HANDSHAKE
     proto.handle_handshake(_envelope())

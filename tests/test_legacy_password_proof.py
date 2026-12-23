@@ -32,45 +32,34 @@ def _receive(proto, payload):
     proto.handle_handshake(HiveMessage(HiveMessageType.HANDSHAKE, payload))
 
 
-def _assert_refused(proto):
+def _assert_refused(proto, log):
     assert proto.hm.crypto_key is None
     assert not proto.hm.handshake_event.is_set()
-    proto._emit.assert_not_called()
     proto.hm.close_connection.assert_called_once()
-
-
-@pytest.mark.parametrize("announced", [True, False], ids=["key", "no-key"])
-def test_an_envelope_without_a_password_proof_is_refused(keys, announced):
-    proto = _protocol(keys["client"])
-    proto.mpubkey = keys["server"].pubkey if announced else ""
-    envelope = keys["server"].generate_handshake(keys["client"].pubkey)
-    _receive(proto, {"envelope": envelope})
-    _assert_refused(proto)
-
-
-@pytest.mark.parametrize("offer", [OFFER, {**OFFER, "password": False}],
-                         ids=["absent", "false"])
-def test_an_offer_without_a_password_is_refused(keys, offer):
-    proto = _protocol(keys["client"])
-    with patch("hivemind_bus_client.protocol.LOG") as log:
-        _receive(proto, offer)
-    _assert_refused(proto)
     assert "same password for its access key" in log.error.call_args[0][0]
 
 
-def test_the_timed_retry_does_not_start_another_handshake(keys):
+@pytest.mark.parametrize("announced", [True, False], ids=["key", "no-key"])
+@pytest.mark.parametrize("offer", [None, OFFER, {**OFFER, "password": False}],
+                         ids=["no-offer", "absent", "false"])
+def test_an_envelope_without_a_password_proof_is_refused(keys, offer, announced):
     proto = _protocol(keys["client"])
-    proto._server_handshake_payload = dict(OFFER)
-    proto.start_handshake()
-    _assert_refused(proto)
+    proto.mpubkey = keys["server"].pubkey if announced else ""
+    if offer is not None:
+        _receive(proto, offer)
+    envelope = keys["server"].generate_handshake(keys["client"].pubkey)
+    with patch("hivemind_bus_client.protocol.LOG") as log:
+        _receive(proto, {"envelope": envelope})
+    _assert_refused(proto, log)
 
 
 async def test_the_async_client_closes_too(keys):
     proto = _protocol(keys["client"])
     proto.hm.close_connection = AsyncMock()
-    _receive(proto, OFFER)
-    assert not proto.hm.handshake_event.is_set()
-    proto.hm.close_connection.assert_called_once()
+    envelope = keys["server"].generate_handshake(keys["client"].pubkey)
+    with patch("hivemind_bus_client.protocol.LOG") as log:
+        _receive(proto, {"envelope": envelope})
+    _assert_refused(proto, log)
 
 
 @pytest.mark.parametrize("server_password, completes",

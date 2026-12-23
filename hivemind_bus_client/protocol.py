@@ -822,9 +822,6 @@ class HiveMindSlaveProtocol:
         self._close_connection()
 
     def _legacy_start_handshake(self, server_payload: dict, retry: bool = False):
-        if self.pswd_handshake is None:
-            self._refuse_unproven_server()
-            return
         if self.binarize:
             LOG.info("hivemind supports binarization protocol")
         else:
@@ -832,8 +829,13 @@ class HiveMindSlaveProtocol:
 
         payload = {"binarize": self.binarize,
                    "encodings": list(SupportedEncodings),
-                   "ciphers": optimal_ciphers(),
-                   "envelope": self.pswd_handshake.generate_handshake()}
+                   "ciphers": optimal_ciphers()}
+        if self.pswd_handshake is not None:
+            payload["envelope"] = self.pswd_handshake.generate_handshake()
+        else:
+            # A server that requires protocol v3 answers this with its refusal.
+            # receive_handshake accepts no envelope in reply.
+            payload["pubkey"] = self.handshake.pubkey
 
         # A handshake envelope is only expected as the reply to this frame.
         # The timed retry resends the frame but does not open the window:
@@ -966,13 +968,13 @@ class HiveMindSlaveProtocol:
                 self.start_noise_handshake(self._server_handshake_payload)
                 return
 
-            # Legacy v2 path, reached only against a pre-v3 server. Only the
-            # password handshake shows that the server knows this client.
-            # Kept for one stable cycle after the v3 flag-day, then removed.
+            # Legacy v2 path, reached only against a pre-v3 server; the
+            # password handshake is the only one it completes. Kept for
+            # one stable cycle after the v3 flag-day, then removed.
             if message.payload.get("password") and self.hm.password:
                 self.pswd_handshake = PasswordHandShake(self.hm.password,
                                                         min_bits=_pw_min_bits())
-            self._legacy_start_handshake(self._server_handshake_payload)
+                self._legacy_start_handshake(self._server_handshake_payload)
 
     def _is_source_trusted(self, message: HiveMessage) -> bool:
         """Check if the message originates from a trusted peer.
