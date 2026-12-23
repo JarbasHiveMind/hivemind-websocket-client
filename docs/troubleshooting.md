@@ -62,13 +62,15 @@ Nothing listens at that host and port. Check `default_master` and `default_port`
 ## The hub key changed
 
 ```text
-Error: HiveMind refused this identity: the server Noise static key for 127.0.0.1:15678 does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client forget-server' only if the master was reinstalled or replaced
+Error: HiveMind refused this identity: the server Noise static key for 127.0.0.1:15678 does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client --app docs-sat forget-server' only if the master was reinstalled or replaced
 Check the access key and password with 'hivemind-client set-identity', and confirm the client is registered on the server with 'hivemind-core list-clients'.
 ```
 
 The hub shows a Noise key that is not the pinned key. The second line of `test-identity` is about the access key and does not apply here ([#326](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/326)).
 
-Fix: if you reinstalled or restored the hub, run `hivemind-client --app <name> forget-server`. If you did not, find out which machine answers at that address before you trust it. [Security](security.md#server-key-pinning) has the details.
+Fix: if you reinstalled or restored hivemind-core, stop every application that uses the identity. Run `hivemind-client --app <name> forget-server`, wait one minute, then start the applications again. If the client is refused again, [Forget a server key](security.md#forget-a-server-key) lists the causes.
+
+If you did not reinstall or restore it, find out which machine answers at that address before you trust it. [Security](security.md#server-key-pinning) has the details.
 
 ## The client refuses to create the shared file
 
