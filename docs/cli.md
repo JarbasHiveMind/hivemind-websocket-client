@@ -164,7 +164,7 @@ these pins are stored under a server node_id, which does not tell the address. T
 
 ## reset-pgp
 
-Makes a new RSA key pair, prints the public key and saves the identity. With `--app`, the key goes to the application's own folder. Peers that trust the old public key for INTERCOM must get the new one.
+Makes a new RSA key pair, prints the public key and saves the identity. With `--app`, the key goes to the application's own folder. When the application has no identity file and reads the shared one, the command copies the credentials, the pinned server keys and the Noise key to the new file. The application then connects as before, and the shared file does not change. Peers that trust the old public key for INTERCOM must get the new one.
 
 ## Connection options
 

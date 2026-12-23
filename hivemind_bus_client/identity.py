@@ -484,6 +484,21 @@ class NodeIdentity:
         """
         self.IDENTITY_FILE.reload()
 
+    def _copy_from(self, other: "NodeIdentity") -> None:
+        """Take over all that ``other`` needs to connect. Nothing is saved.
+
+        That includes the Noise key: a server accepts one Noise key for each
+        access key.
+        """
+        noise_key = other.noise_key
+        self.IDENTITY_FILE.update(other.IDENTITY_FILE)
+        if isfile(noise_key) and noise_key != self.noise_key:
+            os.makedirs(dirname(self.noise_key), exist_ok=True)
+            with open(noise_key, "rb") as source, os.fdopen(os.open(
+                    self.noise_key, os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+                    0o600), "wb") as copy:
+                copy.write(source.read())
+
     def create_keys(self) -> None:
         """
         Generate a new RSA key pair (public and private) and store them in the identity file.

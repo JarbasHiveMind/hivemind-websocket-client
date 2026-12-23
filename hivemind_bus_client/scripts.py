@@ -423,6 +423,10 @@ def reset_keys():
     # new keys for the named application go into its own file, never into
     # the shared one that every other application still reads
     identity = _node_identity(shared_fallback=False)
+    current = _node_identity()
+    if current.uses_shared_fallback:
+        # from now on the application reads only its own file
+        identity._copy_from(current)
     identity.create_keys()
     print("PUBKEY:", identity.public_key)
     identity.save()
