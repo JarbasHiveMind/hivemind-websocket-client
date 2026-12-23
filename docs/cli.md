@@ -138,6 +138,19 @@ hivemind-client --app docs-sat ping --timeout 3
 
 Opens an interactive prompt. Each line you type goes to the hub as `recognizer_loop:utterance`, and each `speak` answer prints with `> `. Press Ctrl+C to stop. It takes the connection options of `send-mycroft` without `--msg` and `--payload`.
 
+The command prints one line for each fault:
+
+| Fault | Result |
+| :--- | :--- |
+| hivemind-core denied the message type | Prints the `hivemind-core allow-msg` command for that type, once for each type. Get the client ID from `hivemind-core list-clients`. |
+| No connection when you press Enter | Prints `not sent`. The client connects again by itself. Then type the question again. |
+| No server at the address | Prints `no connection to <host>:<port> yet` and continues to try. |
+| hivemind-core refused the access key or the password | Prints the reason and stops with exit code 1. |
+| `too many failed handshakes` | Stops with exit code 1. Correct the password, then wait 60 seconds, which is the default of `handshake_failure_window` in hivemind-core. |
+| `wss://` address of a server with no TLS | Stops with exit code 1 after 10 seconds at most. Use `ws://`. |
+
+When the connection is lost and hivemind-core refuses the client later, the command prints the reason at once and stops after you press Enter.
+
 ## forget-server
 
 Drops the pinned Noise key of a hub, so that the next connection trusts the key it sees. `--host` and `--port` default to the identity. [Security](security.md#forget-a-server-key) tells you when to use it.
