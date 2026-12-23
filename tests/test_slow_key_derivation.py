@@ -298,8 +298,9 @@ def test_an_http_client_can_close_as_message_1_goes_out(start, derivation, monke
                 with driver.client._session_lock():
                     has_lock.set()
                     slave.connection_closed()
-            closers.append(threading.Thread(target=close, daemon=True))
-            closers[0].start()
+            closer = threading.Thread(target=close, daemon=True)
+            closer.start()
+            closers.append(closer)  # after start(): the test joins it at once
             has_lock.wait(0.5)
         return real(slave, message)
 
