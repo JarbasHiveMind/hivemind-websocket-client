@@ -137,6 +137,9 @@ def _connect_http(identity, server):
         client.connect(site_id="s")
         return client.protocol._noise_pattern
     finally:
+        # else the thread ends the session later, and the next client has the
+        # same key, so the server ends the session of that client
+        client.disconnect()
         client.shutdown()
 
 
