@@ -509,7 +509,10 @@ class HiveMindHTTPClient(threading.Thread):
                 ctxt["session"]["session_id"] = self.session_id
             if not ctxt["session"].get("site_id"):
                 ctxt["session"]["site_id"] = self.site_id
-            message.payload.context = ctxt
+            payload = message.payload
+            payload.context = ctxt
+            # the payload is a view: only an assignment reaches the frame
+            message.payload = payload
 
         LOG.debug(f"sending to HiveMind: {message.msg_type}")
         binarize = False
