@@ -71,14 +71,6 @@ def test_an_envelope_that_answers_this_clients_handshake_still_sets_the_key():
     assert proto.hm.handshake_event.is_set()
 
 
-def test_a_client_without_a_key_still_completes_a_pubkey_handshake():
-    proto = _protocol(crypto_key=None)
-    proto.handshake.secret = b"k" * 32
-    proto.handle_handshake(_envelope())
-    assert proto.hm.crypto_key == b"k" * 32
-    assert proto.hm.handshake_event.is_set()
-
-
 def test_a_malformed_envelope_is_dropped_instead_of_raising():
     proto = _protocol(crypto_key=None, password=True)
     proto._legacy_start_handshake({})
@@ -95,8 +87,7 @@ def test_a_malformed_envelope_is_dropped_instead_of_raising():
 def test_the_timed_retry_does_not_open_the_window_for_an_envelope():
     # wait_for_handshake calls start_handshake after 5 s without an answer;
     # a peer that holds its envelope back past that retry must still be refused
-    proto = _protocol(crypto_key=PRESHARED)
-    proto.handshake.secret = b"attacker-chosen-key"
+    proto = _protocol(crypto_key=PRESHARED, password=True)
     proto.start_handshake()
     assert proto._emit.called                  # the retry still resends HANDSHAKE
     proto.handle_handshake(_envelope())
@@ -127,11 +118,3 @@ def test_the_handshake_payload_is_not_written_to_the_log():
     assert lines
     assert not any(marker[:64] in line for line in lines)
     assert max(len(line) for line in lines) < 500
-
-
-def test_a_malformed_pubkey_envelope_is_dropped_instead_of_raising():
-    proto = _protocol(crypto_key=None)
-    proto.handshake.receive_handshake.side_effect = ValueError("Ciphertext with incorrect length.")
-    proto.handle_handshake(_envelope("00" * 32))       # must not raise
-    assert proto.hm.crypto_key is None
-    assert not proto.hm.handshake_event.is_set()

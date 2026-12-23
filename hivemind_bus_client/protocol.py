@@ -775,6 +775,9 @@ class HiveMindSlaveProtocol:
         LOG.error(f"aborting protocol v3 connection: {reason}")
         self.noise_handshake = None
         self.hm.noise_transport = None
+        self._close_connection()
+
+    def _close_connection(self):
         try:
             result = self.hm.close_connection()
             if asyncio.iscoroutine(result):
@@ -807,7 +810,21 @@ class HiveMindSlaveProtocol:
         # with
         self._legacy_start_handshake(self._server_handshake_payload, retry=True)
 
+    def _refuse_unproven_server(self):
+        """Close a legacy connection to a server that proves no password.
+
+        The client reconnects, so it recovers when the server is corrected.
+        """
+        LOG.error("refusing the legacy handshake: the server did not prove "
+                  "that it knows the password of this client. Check the host "
+                  "and port of this client, and that the server stores the "
+                  "same password for its access key")
+        self._close_connection()
+
     def _legacy_start_handshake(self, server_payload: dict, retry: bool = False):
+        if self.pswd_handshake is None:
+            self._refuse_unproven_server()
+            return
         if self.binarize:
             LOG.info("hivemind supports binarization protocol")
         else:
@@ -815,11 +832,8 @@ class HiveMindSlaveProtocol:
 
         payload = {"binarize": self.binarize,
                    "encodings": list(SupportedEncodings),
-                   "ciphers": optimal_ciphers()}
-        if self.pswd_handshake is not None:
-            payload["envelope"] = self.pswd_handshake.generate_handshake()
-        else:
-            payload["pubkey"] = self.handshake.pubkey
+                   "ciphers": optimal_ciphers(),
+                   "envelope": self.pswd_handshake.generate_handshake()}
 
         # A handshake envelope is only expected as the reply to this frame.
         # The timed retry resends the frame but does not open the window:
@@ -846,32 +860,20 @@ class HiveMindSlaveProtocol:
             LOG.error("refusing a handshake envelope that would replace the existing "
                       "key: this client did not start a handshake")
             return False
+        if self.pswd_handshake is None:
+            self._refuse_unproven_server()
+            return False
         try:
-            if self.pswd_handshake is not None:
-                LOG.info("Received password envelope")
-                # False means a wrong password, or this client's own envelope
-                # sent back. Refuse it here: the key must not depend on
-                # ``secret`` raising on an empty salt.
-                if not self.pswd_handshake.receive_and_verify(envelope):
-                    LOG.error("dropping a handshake envelope: password verification failed")
-                    return False
-                new_key = self.pswd_handshake.secret
-            else:
-                LOG.info("Received pubkey envelope")
-                if self.handshake.secret is None:
-                    # This side never generated its own envelope, so the server's
-                    # secret is taken as-is: poorman_handshake XORs the received
-                    # secret into the existing one, and that one starts empty.
-                    self.handshake.secret = bytes(32)
-                # if we have a pubkey let's verify the master node is who it claims to be
-                # currently this is sent in HELLO, but advance use cases can read it from somewhere else
-                if self.mpubkey:
-                    # authenticates the server to the client
-                    self.handshake.receive_and_verify(envelope, self.mpubkey)
-                else:
-                    # implicitly trust the server
-                    self.handshake.receive_handshake(envelope)
-                new_key = self.handshake.secret
+            LOG.info("Received password envelope")
+            # False means a wrong password, or this client's own envelope
+            # sent back. Refuse it here: the key must not depend on
+            # ``secret`` raising on an empty salt.
+            if not self.pswd_handshake.receive_and_verify(envelope):
+                LOG.error("dropping a handshake envelope: password verification "
+                          "failed. Check that this client and the server have "
+                          "the same password for its access key")
+                return False
+            new_key = self.pswd_handshake.secret
         except Exception as e:
             # a malformed envelope must not raise out of the receive path
             LOG.error(f"dropping a handshake envelope that could not be processed: "
@@ -930,8 +932,7 @@ class HiveMindSlaveProtocol:
                 return
             LOG.debug(f"Encoding: {self.hm.json_encoding}")
             LOG.debug(f"Cipher: {self.hm.cipher}")
-            active_handshake = self.pswd_handshake or self.handshake
-            LOG.debug(f"Key size: {len(active_handshake.secret) * 8}bit")
+            LOG.debug(f"Key size: {len(self.pswd_handshake.secret) * 8}bit")
 
         # master is requesting handshake start
         else:
@@ -965,13 +966,13 @@ class HiveMindSlaveProtocol:
                 self.start_noise_handshake(self._server_handshake_payload)
                 return
 
-            # Legacy v2 path, reached only against a pre-v3 server; the
-            # password handshake wins whenever a password is set. Kept for
-            # one stable cycle after the v3 flag-day, then removed.
+            # Legacy v2 path, reached only against a pre-v3 server. Only the
+            # password handshake shows that the server knows this client.
+            # Kept for one stable cycle after the v3 flag-day, then removed.
             if message.payload.get("password") and self.hm.password:
                 self.pswd_handshake = PasswordHandShake(self.hm.password,
                                                         min_bits=_pw_min_bits())
-                self._legacy_start_handshake(self._server_handshake_payload)
+            self._legacy_start_handshake(self._server_handshake_payload)
 
     def _is_source_trusted(self, message: HiveMessage) -> bool:
         """Check if the message originates from a trusted peer.

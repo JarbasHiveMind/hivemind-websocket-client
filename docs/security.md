@@ -35,6 +35,8 @@ ConnectionRefusedError: HiveMind refused this identity: the server Noise static 
 
 The hub sends `HELLO` and `HANDSHAKE` in cleartext. `HANDSHAKE` lists the hub's highest protocol version and its Noise patterns and suites. The client runs Noise when the hub offers protocol 3 or higher, the client's `max_protocol_version` is 3, the client has a password, and both sides share a pattern and a suite. Else it falls back to the legacy handshake.
 
+The legacy handshake completes only when the server proves that it knows the password of the client. Else the client logs an error and closes the connection. Make sure that the server stores the same password for the access key of the client.
+
 ```mermaid
 flowchart TD
     A[HELLO and HANDSHAKE from the hub, cleartext] --> B{hub offers v3, client max_protocol_version is 3, password set?}
