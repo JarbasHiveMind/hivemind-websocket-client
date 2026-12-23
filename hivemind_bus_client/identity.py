@@ -3,7 +3,7 @@ import os
 import re
 from os.path import basename, dirname, isabs, isdir, isfile, join
 from poorman_handshake.asymmetric.utils import export_RSA_key, create_RSA_key
-from json_database import JsonConfigXDG
+from json_database import JsonConfigXDG, JsonStorage
 from ovos_utils.log import LOG
 from ovos_utils.xdg_utils import xdg_config_home
 from hivemind_bus_client.exceptions import IdentityFileCorrupted
@@ -240,6 +240,10 @@ class NodeIdentity:
         """Set the password for the node."""
         check_password(val)
         self.IDENTITY_FILE["password"] = val
+
+    def _password_on_disk(self) -> Optional[str]:
+        """The password in the identity file, without unsaved changes."""
+        return JsonStorage(self.IDENTITY_FILE.path).get("password")
 
     @property
     def access_key(self) -> Optional[str]:
