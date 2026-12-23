@@ -1,4 +1,5 @@
 """The legacy handshake completes only with a server that proves the password."""
+import asyncio
 import threading
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -61,6 +62,17 @@ async def test_the_async_client_closes_too(keys):
     with patch("hivemind_bus_client.protocol.LOG") as log:
         _receive(proto, {"envelope": envelope})
     _assert_refused(proto, log)
+    await asyncio.sleep(0)  # the close runs as a task
+    proto.hm.close_connection.assert_awaited_once()
+
+
+def test_the_answer_to_an_offer_without_a_password_has_the_public_key(keys):
+    proto = _protocol(keys["client"])
+    _receive(proto, {**OFFER, "password": False})
+    proto.start_handshake()  # the timed retry of the client
+    sent = proto._emit.call_args[0][0].payload
+    assert sent["pubkey"] == keys["client"].pubkey
+    assert "envelope" not in sent
 
 
 @pytest.mark.parametrize("server_password, completes",
