@@ -66,7 +66,7 @@ ERROR - refusing the legacy handshake: the password of this client is too weak f
 
 A password is too weak when the `zxcvbn` library estimates less than 40 bits. `Password123!` has 15 bits, and a random password of 32 hexadecimal digits has about 105 bits.
 
-Fix for both messages:
+First check that the client has the correct host and port. Then do these steps, for both messages:
 
 1. After the second message, make a new password. After the first message, you can keep the password of the client:
 
