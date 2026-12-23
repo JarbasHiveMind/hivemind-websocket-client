@@ -411,6 +411,8 @@ class HiveMindSlaveProtocol:
             bus.connected_event.wait()
         LOG.info("Initializing HiveMindSlaveInternalProtocol")
         self.release_bus()
+        # a caller can bind one protocol object again for a new connect()
+        self._noise_auth_failure = None
         self.internal_protocol = HiveMindSlaveInternalProtocol(bus=bus, hm_bus=self.hm)
         self.internal_protocol.register_bus_handlers()
         # connect() sets this already; a protocol bound by hand must be known

@@ -221,8 +221,6 @@ def test_an_outage_after_a_recovery_is_not_a_wrong_password(master, identity):
         client.close()
 
 
-@pytest.mark.xfail(strict=True, raises=ConnectionRefusedError,
-                   reason="hivemind-websocket-client#326")
 def test_a_new_connect_forgets_the_wrong_password_of_the_last_one(master, identity):
     """A caller can give the same protocol object to a second ``connect()``.
     That connect has the right password and no server, so it times out."""
