@@ -20,6 +20,7 @@ from hivemind_bus_client.encryption import SupportedEncodings, SupportedCiphers,
 from hivemind_bus_client.hive_map import FloodIdCache, HiveMapper
 from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
+from hivemind_bus_client.util import check_password
 from hivemind_bus_client.noise import (NOISE_PATTERN_KK, NOISE_SUPPORTED, PROTOCOL_V3,
                                        NoiseTransport, NoiseHandshakeFailed,
                                        build_prologue, canonical_json,
@@ -622,7 +623,11 @@ class HiveMindSlaveProtocol:
                 initiator=True, pattern=pattern, suite=suite,
                 password=self.hm.password, node_id=node_id,
                 prologue=prologue, key_path=self.identity.noise_key,
-                remote_pubkey=pinned, cache_scope=self.hm.key)
+                remote_pubkey=pinned, cache_scope=self.hm.key,
+                # the identity file already stores its own password in clear;
+                # any other password must leave nothing on disk, one that is
+                # set on the identity object and not saved included
+                persist_psk=self.hm.password == self.identity._password_on_disk())
             self._noise_pattern = pattern
             noise_payload = canonical_json({
                 "binarize": self.binarize,
@@ -1048,6 +1053,7 @@ class HiveMindSlaveProtocol:
                     LOG.error("ignoring a second offer: the handshake of this "
                               "connection already started")
                     return
+                check_password(self.hm.password)
                 try:
                     self.pswd_handshake = PasswordHandShake(
                         self.hm.password, min_bits=_pw_min_bits())

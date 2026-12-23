@@ -1,5 +1,37 @@
 # Changelog
 
+## [1.3.12a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.12a2) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.12a1...1.3.12a2)
+
+**Merged pull requests:**
+
+- test: build the encoding error directly [\#398](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/398) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.3.12a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.12a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.11a1...1.3.12a1)
+
+**Closed issues:**
+
+- Is the on-disk Noise PSK cache necessary? [\#322](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/322)
+
+**Merged pull requests:**
+
+- fix: keep a passed password's Noise PSK off disk [\#339](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/339) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.3.11a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.11a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.10a1...1.3.11a1)
+
+**Closed issues:**
+
+- The WebSocket client logs the whole password when it is not valid UTF-8 [\#379](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/379)
+
+**Merged pull requests:**
+
+- fix: refuse a password that is not valid UTF-8 [\#386](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/386) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.10a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.10a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.9a1...1.3.10a1)
@@ -273,10 +305,6 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.22a1...1.2.0a1)
 
-**Merged pull requests:**
-
-- feat: NodeIdentity\(app\_name=...\) keeps one identity per application [\#256](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/256) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.1.22a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.22a1) (2026-09-18)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.21a2...1.1.22a1)
@@ -361,41 +389,21 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.11a1...1.1.12a1)
 
-**Merged pull requests:**
-
-- fix: settle a waiting QUERY when its connection goes away [\#258](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/258) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.1.11a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.11a1) (2026-09-16)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.10a1...1.1.11a1)
-
-**Merged pull requests:**
-
-- fix: drop an unencrypted message on a keyed legacy session [\#253](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/253) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.1.10a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.10a1) (2026-09-16)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.9a2...1.1.10a1)
 
-**Merged pull requests:**
-
-- fix: refuse a legacy handshake envelope the client did not ask for [\#255](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/255) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.1.9a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.9a2) (2026-09-16)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.9a1...1.1.9a2)
 
-**Merged pull requests:**
-
-- chore: raise hivescope floor to \>=0.8.6a1 [\#257](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/257) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.1.9a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.9a1) (2026-09-13)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.8a1...1.1.9a1)
-
-**Merged pull requests:**
-
-- fix: deliver each inbound BUS frame to the internal bus once \(\#251\) [\#252](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/252) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.1.8a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.8a1) (2026-09-10)
 

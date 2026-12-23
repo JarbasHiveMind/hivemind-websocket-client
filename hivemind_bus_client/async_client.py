@@ -57,7 +57,8 @@ from hivemind_bus_client.serialization import (BINARY_ENCODABLE_TYPES,
                                                HiveMindBinaryPayloadType,
                                                decode_bitstring, get_bitstring,
                                                is_handshake_frame)
-from hivemind_bus_client.util import (parse_text_frame, serialize_message,
+from hivemind_bus_client.util import (check_password, parse_text_frame,
+                                     serialize_message,
                                      unencrypted_frame_allowed)
 
 
@@ -244,6 +245,7 @@ class AsyncHiveMessageBusClient:
         # identity. Writing them back overwrote the node's own access key,
         # password and name on the first save — and pinning a peer key saves.
         self._password = self._password or self.identity.password
+        check_password(self._password)
         self._access_key = self._access_key or self.identity.access_key
         self._host = self._host or self.identity.default_master
         self._port = self._port or self.identity.default_port
@@ -273,6 +275,7 @@ class AsyncHiveMessageBusClient:
 
     @password.setter
     def password(self, val: str):
+        check_password(val)
         self._password = val
 
     @property
