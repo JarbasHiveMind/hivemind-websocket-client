@@ -6,11 +6,7 @@ import time
 from functools import partialmethod
 
 import pytest
-
-from hivemind_bus_client import noise, protocol
-from hivemind_bus_client.client import HiveMessageBusClient
-from hivemind_bus_client.protocol import HiveMindSlaveProtocol
-from tests.test_no_cleartext_before_handshake import (
+from test_no_cleartext_before_handshake import (
     KEY,
     LIMIT,
     PASSWORD,
@@ -21,6 +17,10 @@ from tests.test_no_cleartext_before_handshake import (
     _WebsocketMaster,
     start,  # noqa: F401 - a fixture
 )
+
+from hivemind_bus_client import noise, protocol
+from hivemind_bus_client.client import HiveMessageBusClient
+from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 
 PING = {"ping_interval": 0.4, "ping_timeout": 0.3}
 SLOW = 2.0  # seconds, more than the keepalive allows
