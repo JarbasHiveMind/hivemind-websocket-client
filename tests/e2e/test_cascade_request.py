@@ -51,7 +51,6 @@ def test_a_cascade_handler_of_the_application_gets_the_request(asker_and_satelli
     assert handler_ran.wait(5)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#406")
 def test_a_cascade_request_does_not_reach_the_bus_of_a_satellite(asker_and_satellite):
     handler_ran, on_bus = _send_request(*asker_and_satellite)
     if not handler_ran.wait(5):

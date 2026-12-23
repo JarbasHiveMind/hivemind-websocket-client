@@ -28,7 +28,6 @@ def test_control_a_cascade_answer_reaches_the_bus():
     assert _bus_messages_after_cascade({"query_id": "q", "is_response": True}) == ["any.message"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#406")
 @pytest.mark.parametrize("metadata", [None, {"query_id": "q"},
                                       {"query_id": "q", "is_response": False}],
                          ids=["no-metadata", "no-key", "false"])
