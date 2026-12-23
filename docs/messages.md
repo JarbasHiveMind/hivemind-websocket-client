@@ -44,7 +44,7 @@ bus {'utterance': 'hello'}
 
 ## Steps
 
-1. Send an OVOS message to the hub with `client.emit_mycroft(Message(...))`. The client wraps it in a `BUS` envelope and adds the session and the site to its context.
+1. Send an OVOS message to the server with `client.emit_mycroft(Message(...))`. The client wraps it in a `BUS` envelope and adds the session and the site to its context.
 2. To route a message through the hive, wrap a `BUS` envelope in a routing type: `HiveMessage(HiveMessageType.ESCALATE, HiveMessage(HiveMessageType.BUS, message))`. Send it with `client.emit(...)`.
 3. Set `target_site_id` on the outer envelope of a `BROADCAST`, `PROPAGATE` or `ESCALATE`. A node delivers the inner `BUS` message to its bus only when its site matches `target_site_id`. When it is not set, no node delivers it.
 4. Listen with `client.on(HiveMessageType.X, handler)` for envelopes, or `client.on_mycroft("speak", handler)` for OVOS messages inside `BUS`.
@@ -83,7 +83,11 @@ The constructor and `HiveMessage.from_wire()` enforce these rules:
 - `bin_type` is valid only on `BINARY`.
 - On the wire, every type except `PING` must carry a `payload`. `BUS`, `SHARED_BUS` and the routing types refuse an empty `{}` payload, and `INTERCOM` refuses an empty payload too.
 
-`MalformedWirePayload` is a `ValueError`. The client drops a malformed frame and keeps the connection.
+`MalformedWirePayload` is a `ValueError`. On an established session, the client drops a malformed frame and keeps the connection. A text frame that is not a JSON object, or that is nested too deep to decode, is also dropped.
+
+A `route` that is not a list raises `MalformedWirePayload` when the message is built.
+
+A frame can pass these checks and still hold a wrong type deeper in: a routing payload that is not a `HiveMessage`, an inner payload that is not an object, or a bus payload without a string `type`. On an established session, the client logs one warning, drops that message and keeps the connection. No handler gets it.
 
 ## Binary payloads
 
@@ -107,11 +111,11 @@ The client picks the form of each frame in `emit()`:
 
 - A `BINARY` message is always a binary frame.
 - `HELLO` and `HANDSHAKE` are always JSON text.
-- Another type with a binary code is a binary frame when the hub announced binary support and `binarize=True`. Else it is JSON text.
+- Another type with a binary code is a binary frame when the server announced binary support and `binarize=True`. Else it is JSON text.
 - `compress=True` compresses the binary frame. [Wire format](wire-format.md) gives the bit layout. `get_bitstring(compressed=None)` picks the smaller of the two forms.
 - A frame whose metadata does not fit in 255 bytes goes as JSON text, except `BINARY`, which raises `MetadataTooLarge`.
 
-In a protocol-v3 session, the Noise transport encrypts each frame, text or binary, and sends it as a WebSocket binary message. A frame of more than 65000 bytes goes in chunks of up to 65000 bytes (`CHUNK_SIZE`). The chunks of a binary frame start at 8192 bytes (`FIRST_CHUNK_SIZE`) and double, so a receiver that handles chunks one by one could start after the first small chunk. The receivers in this package (`decrypt_frame` and the synchronous client) buffer the chunks and hand over the message only after the last one, so `BinaryDataCallbacks` still gets the whole message; early playback needs a separate streaming receiver. A receiver must accept chunks of any size. The legacy handshake (protocol 2 and lower) encrypts a binary frame with `encrypt_bin`, and a text frame with `encrypt_as_json`. `encrypt_as_json` writes the ciphertext, the tag and the nonce as text in one of the encodings of `SupportedEncodings`. The hub selects the encoding during the handshake.
+In a protocol-v3 session, the Noise transport encrypts each frame, text or binary, and sends it as a WebSocket binary message. A frame of more than 65000 bytes goes in chunks of up to 65000 bytes (`CHUNK_SIZE`). The chunks of a binary frame start at 8192 bytes (`FIRST_CHUNK_SIZE`) and double, so a receiver that handles chunks one by one could start after the first small chunk. The receivers in this package (`decrypt_frame` and the synchronous client) buffer the chunks and hand over the message only after the last one, so `BinaryDataCallbacks` still gets the whole message; early playback needs a separate streaming receiver. A receiver must accept chunks of any size. The legacy handshake (protocol 2 and lower) encrypts a binary frame with `encrypt_bin`, and a text frame with `encrypt_as_json`. `encrypt_as_json` writes the ciphertext, the tag and the nonce as text in one of the encodings of `SupportedEncodings`. The server selects the encoding during the handshake.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/encoding-sizes-dark.svg">

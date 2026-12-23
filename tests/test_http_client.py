@@ -269,7 +269,14 @@ class TestProtocolHandlersRunOnce:
                         (HiveMessageType.BUS, "handle_bus"),
                         (HiveMessageType.HANDSHAKE, "handle_handshake")]:
             client.on(t, getattr(proto, name))
-        payload = MycroftMessage("speak", {"utterance": "hi"}) \
-            if msg_type == HiveMessageType.BUS else {"pubkey": "x"}
+        # a payload of the shape that the type takes, or the client drops it
+        bus_message = MycroftMessage("speak", {"utterance": "hi"})
+        if msg_type in (HiveMessageType.BUS, HiveMessageType.SHARED_BUS):
+            payload = bus_message
+        elif msg_type in (HiveMessageType.BROADCAST, HiveMessageType.PROPAGATE,
+                          HiveMessageType.ESCALATE):
+            payload = HiveMessage(HiveMessageType.BUS, bus_message)
+        else:
+            payload = {"pubkey": "x"}
         client._handle_hive_protocol(HiveMessage(msg_type, payload))
         assert getattr(proto, handler).call_count == 1
