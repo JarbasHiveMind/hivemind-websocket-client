@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from poorman_handshake import HandShake, PasswordHandShake
 
+from hivemind_bus_client import protocol
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
 from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 
@@ -76,5 +77,64 @@ def test_a_password_server_is_accepted_only_with_the_same_password(
     server.receive_handshake(sent["envelope"])
 
     _receive(proto, {"envelope": envelope})
+    assert proto.hm.close_connection.called is not completes
     assert proto.hm.handshake_event.is_set() is completes
     assert proto.hm.crypto_key == (server.secret if completes else None)
+
+
+def _offer(proto):
+    """Send the password offer and return the envelope of the client."""
+    _receive(proto, {**OFFER, "password": True})
+    return proto._emit.call_args[0][0].payload["envelope"]
+
+
+@pytest.fixture(params=[MagicMock, AsyncMock], ids=["sync", "async"])
+def new_protocol(request, keys):
+    def make():
+        proto = _protocol(keys["client"])
+        proto.hm.close_connection = request.param()
+        return proto
+    return make
+
+
+def _second_offer(proto, new_protocol):
+    _offer(proto)
+    proto._emit.assert_called_once()  # one handshake for each connection
+    return proto
+
+
+def _timed_retry(proto, new_protocol):
+    proto.start_handshake()
+    assert proto._emit.call_count == 2
+    return proto
+
+
+def _reset(proto, new_protocol):
+    with patch("hivemind_bus_client.protocol.HandShake"):
+        proto.reset_connection_state()
+    _offer(proto)
+    return proto
+
+
+def _new_protocol(proto, new_protocol):
+    proto = new_protocol()
+    _offer(proto)
+    return proto
+
+
+@pytest.mark.parametrize("step", [_second_offer, _timed_retry, _reset, _new_protocol])
+async def test_the_client_refuses_an_envelope_of_its_own(new_protocol, step):
+    proto = new_protocol()
+    envelope = _offer(proto)
+    proto = step(proto, new_protocol)
+    with patch("hivemind_bus_client.protocol.LOG") as log:
+        _receive(proto, {"envelope": envelope})
+    _assert_refused(proto, log)
+
+
+def test_the_memory_of_sent_envelopes_has_a_limit():
+    with patch.object(protocol, "_sent_ivs", {}) as sent, \
+            patch.object(protocol, "_MAX_SENT_IVS", 3):
+        for number in range(5):
+            protocol._remember_sent_envelope(f"{number:016x}" + "0" * 32)
+        assert list(sent) == [f"{number:016x}" for number in (2, 3, 4)]

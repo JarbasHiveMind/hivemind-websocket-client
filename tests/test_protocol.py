@@ -7,7 +7,6 @@ from hivemind_bus_client.message import HiveMessage, HiveMessageType
 from hivemind_bus_client.protocol import CascadeAggregator, HiveMindSlaveProtocol
 from hivemind_bus_client.hive_map import HiveMapper, NodeInfo
 from hivemind_bus_client.identity import NodeIdentity
-from poorman_handshake.symmetric.strength import WeakPasswordError
 
 
 def _make_protocol() -> HiveMindSlaveProtocol:
@@ -60,8 +59,13 @@ class TestHandshakeInitialization:
                               {"password": True})
 
         with patch.object(proto, "_should_use_noise", return_value=False):
-            with pytest.raises(WeakPasswordError):
+            with patch("hivemind_bus_client.protocol.LOG.error") as error:
                 proto.handle_handshake(message)
+
+        assert "too weak" in error.call_args[0][0]
+        proto.hm.close_connection.assert_called_once()
+        proto.hm.emit.assert_not_called()
+        proto.hm.handshake_event.set.assert_not_called()
 
 
 class TestConnectionState:
