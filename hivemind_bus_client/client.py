@@ -1258,8 +1258,13 @@ class HiveMessageBusClient(OVOSBusClient):
                     session["site_id"] = self.site_id
                 message.payload = updated_payload
 
-                # also send event to client registered handlers
-                self.internal_bus.emit(message.payload)
+                # also send event to client registered handlers, except when the
+                # slave protocol would read the message there and send it again
+                internal = getattr(self.protocol, "internal_protocol", None)
+                if not (internal is not None
+                        and internal.bus is self.internal_bus
+                        and internal.is_for_master(message.payload)):
+                    self.internal_bus.emit(message.payload)
 
             elif message.msg_type == HiveMessageType.QUERY and self.protocol is not None:
                 # NODE-1 §5.5: as originator, bound our own wait for the answer

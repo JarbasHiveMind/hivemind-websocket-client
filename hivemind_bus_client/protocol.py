@@ -229,8 +229,15 @@ class HiveMindSlaveInternalProtocol:
         """
         result = self.hm_bus.emit(message)
         if asyncio.iscoroutine(result):
+            loop = self.hm_bus.loop
+            if loop is None or loop.is_closed():
+                # raising here would stop the other handlers of the bus
+                result.close()
+                LOG.error(f"could not send {message.msg_type} to HiveMind: "
+                          "the event loop of the client does not run")
+                return
             asyncio.run_coroutine_threadsafe(
-                result, self.hm_bus.loop).add_done_callback(self._log_send_error)
+                result, loop).add_done_callback(self._log_send_error)
 
     @staticmethod
     def _log_send_error(future):
