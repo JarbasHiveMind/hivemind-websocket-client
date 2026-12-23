@@ -614,10 +614,12 @@ class HiveMindSlaveProtocol:
         return self._key_job is not None
 
     def _begin_noise_handshake(self, server_payload: dict):
-        """Start the Noise handshake, and derive its key on another thread.
+        """Start the Noise handshake, and derive its key when it has none.
 
         A small board needs more time for argon2id than a keepalive allows, so
-        the thread that reads the socket stays free to answer pings. The key
+        a client that calls this on the thread that reads its socket gets the
+        key from another thread, and still answers pings. An in-process client
+        without such a thread gets its handshake before this returns. The key
         needs the ``node_id`` of the server HELLO, so the first connection
         cannot derive it earlier. A key that is in memory or on disk is used
         at once.
@@ -657,6 +659,12 @@ class HiveMindSlaveProtocol:
             psk = load_cached_psk(*cache_entry, self.hm.key)
         if psk is not None:
             finish(psk)
+            return
+
+        # an in-process stand-in for a client has no such method
+        on_receive_thread = getattr(self.hm, "on_receive_thread", None)
+        if on_receive_thread is None or not on_receive_thread():
+            finish(derive_psk_once(password, node_id))
             return
 
         # the async client sends on its event loop only

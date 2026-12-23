@@ -464,6 +464,10 @@ class AsyncHiveMessageBusClient:
             await self._teardown_transport()
         self.emitter.emit("close")
 
+    def on_receive_thread(self) -> bool:
+        """True: the event loop that sends also reads the socket."""
+        return True
+
     async def wait_for_handshake(self, timeout: float = 5.0, max_retries: Optional[int] = None):
         """Wait until the HiveMind handshake state machine reports success.
 

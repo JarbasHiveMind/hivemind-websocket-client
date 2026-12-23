@@ -1177,6 +1177,10 @@ class HiveMessageBusClient(OVOSBusClient):
                 return True
         return False
 
+    def on_receive_thread(self) -> bool:
+        """True on the thread that reads the socket and answers pings."""
+        return current_thread() is self._get_worker_thread()
+
     def _wait_for_session(self, message: HiveMessage) -> None:
         """Wait until the handshake is complete (HIVEMIND-CRYPTO-1 §3).
 
@@ -1187,7 +1191,7 @@ class HiveMessageBusClient(OVOSBusClient):
                 or self.handshake_event.is_set()):
             return
         timeout = self._EMIT_HANDSHAKE_TIMEOUT
-        if current_thread() is self._get_worker_thread():
+        if self.on_receive_thread():
             # this thread receives the handshake frames: a wait blocks them
             timeout = 0
         else:

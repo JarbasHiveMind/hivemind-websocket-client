@@ -4,8 +4,10 @@ import json
 import threading
 import time
 from functools import partialmethod
+from types import SimpleNamespace
 
 import pytest
+from json_database import JsonStorage
 from test_no_cleartext_before_handshake import (
     KEY,
     LIMIT,
@@ -20,10 +22,11 @@ from test_no_cleartext_before_handshake import (
 
 from hivemind_bus_client import noise, protocol
 from hivemind_bus_client.client import HiveMessageBusClient
+from hivemind_bus_client.identity import NodeIdentity
+from hivemind_bus_client.message import HiveMessage, HiveMessageType
 from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 
 PING = {"ping_interval": 0.4, "ping_timeout": 0.3}
-SLOW = 2.0  # seconds, more than the keepalive allows
 NODE_ID = "stalling-master"
 
 every_client = pytest.mark.parametrize("driver_class", [_Sync, _Async, _Http])
@@ -68,20 +71,24 @@ def _assert_no_failed_handshake(master):
 def test_the_first_connection_gets_a_session(start, driver_class, derivation, monkeypatch):  # noqa: F811
     monkeypatch.setattr(_WebsocketMaster, "keepalive", PING)
     cls = driver_class.client_class
+    # nine waits: enough for the handshake, too few for the derivation. The
+    # HTTP client polls each second.
+    wait = 0.5 if driver_class is _Http else 0.1
+    slow = 12 * wait + 1
     monkeypatch.setattr(cls, "wait_for_handshake",
-                        partialmethod(cls.wait_for_handshake, timeout=0.1))
+                        partialmethod(cls.wait_for_handshake, timeout=wait))
     master, driver = start(driver_class)
     master.answering = True
     driver.client.websocket_ping_interval = PING["ping_interval"]
     driver.client.websocket_ping_timeout = PING["ping_timeout"]
-    threading.Timer(SLOW, derivation.ready.set).start()
+    threading.Timer(slow, derivation.ready.set).start()
 
     began = time.monotonic()
     result = driver.client.connect(site_id="s", handshake_max_retries=9)
     if asyncio.iscoroutine(result):
         driver._run(result).result(LIMIT)
 
-    assert time.monotonic() - began >= SLOW
+    assert time.monotonic() - began >= slow
     _has_session(driver, master)
     assert len(master.connections) == 1
     _assert_no_failed_handshake(master)
@@ -196,6 +203,20 @@ def test_a_closed_client_starts_no_handshake(start, driver_class, derivation):  
     assert master.connections[0].wire == []
     if driver_class is _Async:  # the fixture closes it again
         threading.Thread(target=driver.loop.run_forever, daemon=True).start()
+
+
+def test_a_client_without_a_receive_thread_gets_its_handshake_at_once(derivation, tmp_path):
+    derivation.ready.set()
+    identity = NodeIdentity(identity_file=JsonStorage(str(tmp_path / "_identity.json")))
+    client = SimpleNamespace(password=PASSWORD, key=KEY, sent=[], max_protocol_version=3)
+    client.emit = client.sent.append
+    slave = HiveMindSlaveProtocol(hm=client, identity=identity, site_id="s")
+    slave.internal_protocol = SimpleNamespace(node_id=NODE_ID)
+    slave.handle_handshake(HiveMessage(HiveMessageType.HANDSHAKE, {
+        "max_protocol_version": 3, "noise": {
+            "patterns": noise.NOISE_PATTERNS, "suites": noise.NOISE_SUITES}}))
+    assert [message.msg_type for message in client.sent] == ["shake"]
+    assert not slave.deriving_key
 
 
 def test_a_failed_derivation_is_tried_again(start, derivation):  # noqa: F811
