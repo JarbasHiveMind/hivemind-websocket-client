@@ -85,6 +85,10 @@ The constructor and `HiveMessage.from_wire()` enforce these rules:
 
 `MalformedWirePayload` is a `ValueError`. The client drops a malformed frame and keeps the connection.
 
+A `route` that is not a list raises `MalformedWirePayload` when the message is built.
+
+A frame can pass these checks and still hold a wrong type deeper in: a routing payload that is not a `HiveMessage`, or a bus payload without a string `type`. On an established session, the client logs one warning, drops that message and keeps the connection. No handler gets it.
+
 ## Binary payloads
 
 `HiveMindBinaryPayloadType` tells the receiver what the bytes of a `BINARY` message are:

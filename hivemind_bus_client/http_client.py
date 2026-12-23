@@ -18,7 +18,7 @@ from hivemind_bus_client.encryption import (encrypt_as_json, decrypt_from_json, 
 from hivemind_bus_client.exceptions import HandshakeNotComplete, MetadataTooLarge
 from hivemind_bus_client.noise import CHUNK_SIZE, NoiseTransportFailed
 from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
-from hivemind_bus_client.message import (HiveMessage, HiveMessageType,
+from hivemind_bus_client.message import (HiveMessage, HiveMessageType, shape_error,
                                          HiveMindBinaryPayloadType)
 from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 from hivemind_bus_client.serialization import (BINARY_ENCODABLE_TYPES,
@@ -353,6 +353,10 @@ class HiveMindHTTPClient(threading.Thread):
 
     def _handle_binary(self, message: HiveMessage):
         assert message.msg_type == HiveMessageType.BINARY
+        reason = shape_error(message)
+        if reason:
+            LOG.warning(f"dropping a {message.msg_type} message: {reason}")
+            return
         bin_data = message.payload
         LOG.debug(f"Got binary data of type: {message.bin_type}")
         if message.bin_type == HiveMindBinaryPayloadType.TTS_AUDIO:
@@ -373,6 +377,10 @@ class HiveMindHTTPClient(threading.Thread):
             LOG.warning(f"Ignoring received untyped binary data: {len(bin_data)} bytes")
 
     def _handle_hive_protocol(self, message: HiveMessage):
+        reason = shape_error(message)
+        if reason:
+            LOG.warning(f"dropping a {message.msg_type} message: {reason}")
+            return
         LOG.debug(f"received HiveMind message: {message}")
         # HiveMindSlaveProtocol.bind() registers its handlers through on(),
         # so they run from _handlers below; calling them here as well handled

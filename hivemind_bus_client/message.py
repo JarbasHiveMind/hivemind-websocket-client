@@ -158,6 +158,39 @@ class MalformedWirePayload(ValueError):
     ValueError keep working."""
 
 
+def shape_error(message: 'HiveMessage') -> Optional[str]:
+    """Why a received message cannot be dispatched, or None if it can.
+
+    Walks the nested envelopes of the routing types. HELLO and HANDSHAKE are
+    left to the handshake, which ends the connection on an error.
+    """
+    while message.msg_type not in (HiveMessageType.HELLO,
+                                   HiveMessageType.HANDSHAKE):
+        if not isinstance(message.metadata, dict):
+            return "metadata is not an object"
+        if not isinstance(message.source_peer, (str, type(None))):
+            return "source_peer is not a string"
+        if message.msg_type in (HiveMessageType.BUS, HiveMessageType.SHARED_BUS):
+            payload = message._payload
+            if not (isinstance(payload, dict)
+                    and isinstance(payload.get("type"), str)
+                    and isinstance(payload.get("data"), (dict, type(None)))
+                    and isinstance(payload.get("context"), (dict, type(None)))):
+                return f"the {message.msg_type} payload is not a bus message"
+        elif message.msg_type == HiveMessageType.PING:
+            payload = message.payload
+            if isinstance(payload, dict) and \
+                    not isinstance(payload.get("flood_id", ""), str):
+                return "flood_id is not a string"
+        if message.msg_type not in _ROUTING_TYPES:
+            return None
+        try:
+            message = message.payload
+        except (TypeError, ValueError) as e:
+            return f"the {message.msg_type} payload is not a HiveMessage: {e}"
+    return None
+
+
 class _Unset:
     """Sentinel telling forward() apart from an explicit None.
 
@@ -188,6 +221,11 @@ class HiveMessage:
         #  but end-users should consider them read_only.
         #  To send this message on to the next hop, use forward() - it derives
         #  a new envelope and keeps the fields you did not name.
+        if route is not None and not isinstance(route, list):
+            # HIVEMIND-MSG-1 §5: a list of hops. Anything else raises later,
+            # where the next hop is added
+            raise MalformedWirePayload(
+                f"route must be a list, got {type(route).__name__}")
         if msg_type not in _MSG_TYPE_VALUES:
             raise ValueError("Unknown HiveMessage.msg_type")
         if msg_type != HiveMessageType.BINARY and bin_type != HiveMindBinaryPayloadType.UNDEFINED:
@@ -309,7 +347,9 @@ class HiveMessage:
         # so requiring it here silently dropped spec-minimal hops -- and
         # because relaying copies this filtered view back over the route,
         # dropped hops were erased from the message for every later node.
-        return [r for r in self._route if isinstance(r, dict) and r.get("source")]
+        # a source that is not a string cannot be looked up as a node
+        return [r for r in self._route if isinstance(r, dict)
+                and isinstance(r.get("source"), str) and r["source"]]
 
     @property
     def payload(self) -> Union['HiveMessage', Message, dict, bytes]:
