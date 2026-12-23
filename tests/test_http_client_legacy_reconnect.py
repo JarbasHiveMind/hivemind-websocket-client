@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 from urllib.parse import urlparse
 
 import pytest
+import requests
 from json_database import JsonStorage
 from ovos_utils.fakebus import FakeBus
 from poorman_handshake import PasswordHandShake
@@ -32,10 +33,13 @@ def client(tmp_path):
     client.wait_for_handshake = MagicMock()
     client.envelopes = []
     client.requests = []
+    client.network_lost = False
 
     def post(url, data=None, **_):
         client.requests.append(urlparse(url).path)
         if urlparse(url).path == "/send_message":
+            if client.network_lost:
+                raise requests.ConnectionError("network lost")
             frame = json.loads(data["message"])
             if "envelope" in frame.get("payload", {}):
                 client.envelopes.append(frame["payload"]["envelope"])
@@ -89,5 +93,23 @@ def test_a_connect_that_times_out_ends_the_session_on_the_server(client):
     with patch.object(client.handshake_event, "wait"), \
             pytest.raises(ConnectionRefusedError, match="timed out"):
         client.connect(FakeBus(), handshake_max_retries=0)  # no frame arrives
+    assert client.requests[-1] == "/disconnect"
+    assert not client.connected.is_set()
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="hivemind-websocket-client#396")
+def test_a_retry_that_cannot_be_sent_ends_the_session_on_the_server(client):
+    del client.wait_for_handshake
+
+    def offer_then_lose_the_network(timeout):
+        _receive(client, HELLO, OFFER)
+        client.network_lost = True
+
+    with patch.object(client.handshake_event, "wait",
+                      side_effect=offer_then_lose_the_network), \
+            pytest.raises(requests.ConnectionError, match="network lost"):
+        client.connect(FakeBus(), handshake_max_retries=1)
+    assert len(client.envelopes) == 1  # the answer to the offer, not the retry
     assert client.requests[-1] == "/disconnect"
     assert not client.connected.is_set()
