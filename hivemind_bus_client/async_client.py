@@ -103,8 +103,12 @@ class AsyncHiveMessageWaiter:
         except asyncio.TimeoutError:
             pass
         finally:
-            self.bus.remove(self.msg_type, self._handler)
+            self.cancel()
         return self.received_msg
+
+    def cancel(self):
+        """Stop listening. Call it when ``wait()`` will not be called."""
+        self.bus.remove(self.msg_type, self._handler)
 
 
 class AsyncHivePayloadWaiter(AsyncHiveMessageWaiter):
@@ -944,7 +948,11 @@ class AsyncHiveMessageBusClient:
             waiter = AsyncHivePayloadWaiter(bus=self, payload_type=message_type)
         else:
             waiter = AsyncHiveMessageWaiter(bus=self, message_type=message_type)
-        await self.emit(message)
+        try:
+            await self.emit(message)
+        except BaseException:  # a cancelled task too
+            waiter.cancel()
+            raise
         return await waiter.wait(timeout)
 
     async def wait_for_payload_response(
@@ -959,7 +967,11 @@ class AsyncHiveMessageBusClient:
         waiter = AsyncHivePayloadWaiter(
             bus=self, payload_type=payload_type, message_type=message_type,
         )
-        await self.emit(message)
+        try:
+            await self.emit(message)
+        except BaseException:  # a cancelled task too
+            waiter.cancel()
+            raise
         return await waiter.wait(timeout)
 
     # ------------------------------------------------------------------

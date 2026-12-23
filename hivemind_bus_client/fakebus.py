@@ -234,11 +234,13 @@ class AsyncFakeHiveMessageBus:
             captured["msg"] = m
             evt.set()
 
-        self.emitter.once(message_type, _rcv)
+        self.emitter.on(message_type, _rcv)
         try:
             await asyncio.wait_for(evt.wait(), timeout=timeout)
         except asyncio.TimeoutError:
             pass
+        finally:
+            self.emitter.remove_listener(message_type, _rcv)
         return captured["msg"]
 
     async def wait_for_payload(self,
@@ -283,24 +285,21 @@ class AsyncFakeHiveMessageBus:
                 if getattr(m.payload, "msg_type", None) == message_type:
                     captured["msg"] = m
                     evt.set()
-            self.emitter.on(HiveMessageType.BUS, _rcv)
+            event = HiveMessageType.BUS
         else:
             def _rcv(m):
                 captured["msg"] = m
                 evt.set()
-            self.emitter.once(message_type, _rcv)
+            event = message_type
 
-        await self.emit(message)
+        self.emitter.on(event, _rcv)
         try:
+            await self.emit(message)
             await asyncio.wait_for(evt.wait(), timeout=timeout)
         except asyncio.TimeoutError:
             pass
         finally:
-            if isinstance(message, MycroftMessage):
-                try:
-                    self.emitter.remove_listener(HiveMessageType.BUS, _rcv)
-                except Exception:
-                    pass
+            self.emitter.remove_listener(event, _rcv)
         return captured["msg"]
 
 

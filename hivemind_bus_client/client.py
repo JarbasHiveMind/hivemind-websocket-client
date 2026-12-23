@@ -104,9 +104,15 @@ class HiveMessageWaiter:
         Returns:
             HiveMessage or None
         """
-        self.response_event.wait(timeout)
-        self.bus.remove(self.msg_type, self._handler)
+        try:
+            self.response_event.wait(timeout)
+        finally:
+            self.cancel()
         return self.received_msg
+
+    def cancel(self):
+        """Stop listening. Call it when ``wait()`` will not be called."""
+        self.bus.remove(self.msg_type, self._handler)
 
 
 class HivePayloadWaiter(HiveMessageWaiter):
@@ -1434,7 +1440,11 @@ class HiveMessageBusClient(OVOSBusClient):
         else:
             waiter = HiveMessageWaiter(bus=self, message_type=message_type)  # Setup response handler
         # Send message and wait for it's response
-        self.emit(message)
+        try:
+            self.emit(message)
+        except BaseException:
+            waiter.cancel()
+            raise
         return waiter.wait(timeout)
 
     def wait_for_payload_response(self, message: Union[MycroftMessage, HiveMessage],
@@ -1460,7 +1470,11 @@ class HiveMessageBusClient(OVOSBusClient):
                                    message_type=message_type)  # Setup
         # response handler
         # Send message and wait for it's response
-        self.emit(message)
+        try:
+            self.emit(message)
+        except BaseException:
+            waiter.cancel()
+            raise
         return waiter.wait(timeout)
 
     # targeted messages for nodes, asymmetric encryption
