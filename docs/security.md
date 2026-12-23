@@ -49,9 +49,9 @@ When the password is correct and hivemind-core has a new key, `forget-server` re
    5. Wait one minute, then start the applications again.
 4. To change the password, change it on the server first, then on the client. hivemind-core has no command that changes a password, and `add-client` refuses an access key that exists:
    1. On the client, stop every application that uses the identity.
-   2. On the server, run `hivemind-core list-clients`. Write down the ID and the access key of the client. Write down its permissions too, because this list does not show them and the next command removes them.
-   3. Run `hivemind-core delete-client <ID>`. Then run `hivemind-core add-client` with the same access key, the new password, and `--allow` for each message type. Add `--admin` and `--metadata` if the client had them. Then repeat the `blacklist-*` commands of this client. Without them, the client gets back each right that you blocked.
-   4. On the client, run `hivemind-client --app <name> set-identity --password <password>`. It also clears the PSK cache. For an application that reads the shared file, write `--shared` in place of `--app <name>`.
+   2. On the server, run `hivemind-core list-clients`. Write down the ID and the access key of the client. Write down its permissions and its `blacklist-*` settings too, because this list does not show them and the next command removes them.
+   3. Run `hivemind-core delete-client <ID>`. Then run `hivemind-core add-client` with the same access key, the new password, and `--allow` for each message type. Add `--admin true` and `--metadata '<json>'` if the client had them. Then repeat the `blacklist-*` commands of this client, because `add-client` does not restore blocked rights. Give these commands the access key in place of the ID, because the client has a different ID.
+   4. On the client, run `hivemind-client --app <name> set-identity --password <password>`. It also clears the PSK cache. For an application that reads the shared file, write `--shared` in place of `--app <name>`. If the application passes the password to the client itself, change it there and do not run this command.
    5. Wait one minute, then start the applications again. Without the wait, hivemind-core can refuse the access key if an application used the wrong password before you stopped it.
 
 ## The handshake
@@ -115,18 +115,18 @@ The pins are in the identity file, `~/.config/hivemind/<app>/_identity.json` for
 For an application with its own identity file:
 
 1. Stop the application.
-2. Store the new address with `hivemind-client --app <name> set-identity --host <address>`. Add `--port` when the port changes too. When the server uses TLS, write `--host wss://<address>`, because the command stores an address without a scheme as `ws://`.
+2. Store the new address with `hivemind-client --app <name> set-identity --host <address>`. Add `--port` when the port changes too. When the server uses TLS, write `--host wss://<address>`, because the command stores an address without a scheme as `ws://`. If the application passes the address to the client itself, change it there.
 3. Start the application again.
 
 For an application that reads the shared file as a fallback, stop every application that reads that file. Run `hivemind-client --shared set-identity --host <address>` once, with `wss://` and `--port` as in step 2. Then start them again. The command changes the address for all of them.
 
-Do not use `--app` with the same access key for such an application. That command makes a separate identity, which gets its own Noise key. hivemind-core refuses a second Noise key for one access key. To give the application its own identity, first add a client with a new access key on the server. Then run `hivemind-client --app <name> set-identity` with `--key`, `--password`, `--host`, `--port` and `--siteid`.
+Do not use `--app` with the same access key for such an application. That command makes a separate identity, which gets its own Noise key. hivemind-core refuses a second Noise key for one access key. To give the application its own identity, first add a client with a new access key on the server. Then run `hivemind-client --app <name> set-identity` with `--key`, `--password`, `--host`, `--port` and `--siteid`. A server with TLS needs `wss://` here too.
 
 For the sync client and the async client, a new address is a new first contact. A different IP address, host name or port has no `host:port` pin. The client trusts the key that it sees and pins it under the new address. It does not compare that key with the pin of the old address, which stays in the file. An IP address and a host name of one server are two addresses.
 
 The Noise handshake fails when the other machine does not know the password. The pin is the protection against a machine that knows the password. A server that offers only protocol 2 gets the legacy handshake, and the client does not check the pin there ([issue #362, a protocol 2 offer avoids the pin](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/362)).
 
-After the first connection to the new address, compare the two entries in `pinned_noise_keys`. The same key under both addresses means the same server. A different key means that the server has a new key, or that another machine answers. If you did not reinstall the server, stop the client and find out which machine has that address. A machine that completes the Noise handshake knows the password or the PSK that comes from it. If that machine is not yours, change the password on the server and on the client ([Steps](#steps), step 4). Forget the pin of the new address before you start the client again.
+After the first connection to the new address, compare the two entries in `pinned_noise_keys`. The same key under both addresses means the same server. A different key means that the server has a new key, or that another machine answers. If you did not reinstall the server, stop the client and find out which machine has that address. A machine that completes the Noise handshake knows the password or the PSK that comes from it. If that machine is not yours, keep the client stopped and forget the pin of the new address. Then change the password on the server and on the client ([Steps](#steps), step 4).
 
 An async client that has a `node_id` pin for the server and no `host:port` pin for the new address checks the `node_id` pin. The HTTP client uses only the `node_id` pin, so its pin follows the server to the new address. A server with a new `node_id` is a new first contact for it.
 
