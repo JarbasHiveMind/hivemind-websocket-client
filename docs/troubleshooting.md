@@ -72,6 +72,16 @@ Fix: if you reinstalled or restored hivemind-core, stop every application that u
 
 If you did not reinstall or restore it, find out which machine answers at that address before you trust it. [Security](security.md#server-key-pinning) has the details.
 
+## The pinned server offers no protocol 3
+
+```text
+ConnectionRefusedError: HiveMind refused this identity: the server at 127.0.0.1:15678 offers no handshake that can check its pinned key. Another machine may be answering at this address. Run 'hivemind-client --app docs-sat forget-server' only if this server now has a release without protocol 3
+```
+
+The client used protocol 3 with this server before, and the machine that answers does not offer it. The log of an HTTP client has the same reason.
+
+Fix: if you installed an older hivemind-core, install a release with protocol 3 again and start the application again. If you did not change the server, find out which machine answers at that address, and keep the pin. [A pinned server without protocol 3](security.md#a-pinned-server-without-protocol-3) has the details.
+
 ## The client refuses to create the shared file
 
 ```text
