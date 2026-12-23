@@ -212,10 +212,12 @@ class TestOnMessageDispatch(unittest.TestCase):
         bus.on_message({"msg_type": HiveMessageType.HELLO, "payload": {}})
         self.assertEqual(len(seen), 1)
 
-    def test_unencryptable_ciphertext_is_ignored(self):
+    async def test_unencryptable_ciphertext_ends_the_connection(self):
         bus = _bare_client()
+        bus.close_connection = AsyncMock()
         # crypto_key None, but ciphertext present → no crash, no dispatch
         bus.on_message({"ciphertext": "deadbeef", "tag": "x", "nonce": "y"})
+        bus.close_connection.assert_called_once()
 
 
 # ---------------------------------------------------------------------------

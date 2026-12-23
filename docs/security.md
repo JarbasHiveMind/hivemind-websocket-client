@@ -62,7 +62,7 @@ flowchart TD
 
 The prologue binds the cleartext negotiation into the handshake. A change to `HELLO` or `HANDSHAKE` on the way makes the handshake fail. A wrong password makes it fail too.
 
-Before the session exists, the client accepts only `HELLO` and `HANDSHAKE`. It drops any other message, logs an error and closes the connection.
+Before the session exists, the client accepts only `HELLO` and `HANDSHAKE`. On any other frame, or on a frame that it cannot read, it logs an error and closes the connection.
 
 After the handshake, the Noise transport encrypts every frame with sequential nonces, `HELLO` included. Set `max_protocol_version=2` on the client to force the legacy handshake.
 

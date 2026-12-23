@@ -59,6 +59,13 @@ FRAMES = {
     "cascade": HiveMessage(HiveMessageType.CASCADE, _bus()).serialize(),
     "shared-bus": HiveMessage(HiveMessageType.SHARED_BUS, _bus().payload).serialize(),
     "intercom": HiveMessage(HiveMessageType.INTERCOM, {"ciphertext": "00"}).serialize(),
+    "not-json": "not json",
+    "truncated-json": '{"msg_type": "hello", "payload": {',
+    "unknown-type": json.dumps({"msg_type": "nonsense", "payload": {}}),
+    "no-type": json.dumps({"payload": {}}),
+    "hello-without-an-object": json.dumps({"msg_type": "hello", "payload": []}),
+    "handshake-without-an-object": json.dumps({"msg_type": "shake", "payload": "x"}),
+    "not-a-binary-message": b"\x00",
     "tts": _binary(HiveMindBinaryPayloadType.TTS_AUDIO),
     "file": _binary(HiveMindBinaryPayloadType.FILE),
 }
@@ -219,7 +226,7 @@ def run(request, tmp_path):
 
 
 @pytest.mark.parametrize("name", FRAMES)
-def test_an_application_message_ends_the_connection(run, name):
+def test_any_other_frame_ends_the_connection(run, name):
     seen, _, client = run([FRAMES[name]])
     assert seen == []
     assert not client.handshake_event.is_set()
@@ -232,7 +239,27 @@ def test_the_refusal_is_logged_once(run):
                side_effect=lambda text, *_: logs.append(text)):
         seen, _, _ = run([FRAMES["bus"]] * 5)
     assert seen == []
-    assert len([text for text in logs if "refusing an unencrypted" in text]) == 1
+    assert len([text for text in logs if "refusing a frame" in text]) == 1
+
+
+async def test_the_async_client_reads_the_frames_of_the_next_connection(tmp_path):
+    """The refusal of one connection does not carry over to the next."""
+    server = _WebsocketServer([FRAMES["bus"]])
+    client = AsyncHiveMessageBusClient(
+        key="k", password="correct-horse-battery-staple-92",
+        host="ws://127.0.0.1", port=server.port, identity=_identity(tmp_path))
+    hellos = asyncio.Queue()
+    client.on(HiveMessageType.HELLO, hellos.put_nowait)
+    try:
+        for _ in range(2):
+            connecting = asyncio.create_task(client.connect(site_id="s"))
+            await asyncio.wait_for(hellos.get(), LIMIT)
+            # only the first connection carries the refused frame
+            assert await asyncio.to_thread(server.closed.wait, LIMIT)
+            connecting.cancel()
+    finally:
+        await client.close()
+        server.stop()
 
 
 # --- after the session -------------------------------------------------------

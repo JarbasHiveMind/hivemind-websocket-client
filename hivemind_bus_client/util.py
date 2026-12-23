@@ -33,8 +33,8 @@ def serialize_message(message: Union[HiveMessage, Message, Dict]) -> str:
         return json.dumps(message.__dict__)
 
 
-# the only message types a server sends in cleartext
-CLEARTEXT_HANDSHAKE_TYPES = (HiveMessageType.HELLO, HiveMessageType.HANDSHAKE)
+# the only message types a legacy hub sends in cleartext while a key is set
+_CLEARTEXT_HANDSHAKE_TYPES = (HiveMessageType.HELLO, HiveMessageType.HANDSHAKE)
 
 
 def parse_text_frame(message: Union[str, bytes, bytearray, Dict]) -> Optional[Dict]:
@@ -83,15 +83,7 @@ def unencrypted_frame_allowed(message: Union[str, Dict], handshake_done: bool) -
             return False
     if not isinstance(message, dict):
         return False
-    return message.get("msg_type") in CLEARTEXT_HANDSHAKE_TYPES
-
-
-def frame_type(message: Union[HiveMessage, Dict]) -> Optional[HiveMessageType]:
-    """The type of a decoded frame, or None when it is not a HiveMessage type."""
-    if isinstance(message, HiveMessage):
-        return message.msg_type
-    msg_type = message.get("msg_type") if isinstance(message, dict) else None
-    return msg_type if msg_type in list(HiveMessageType) else None
+    return message.get("msg_type") in _CLEARTEXT_HANDSHAKE_TYPES
 
 
 def payload2dict(payload: Union[HiveMessage, Message, str]) -> Dict:

@@ -22,9 +22,9 @@ from hivemind_bus_client.message import (HiveMessage, HiveMessageType,
                                          HiveMindBinaryPayloadType)
 from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 from hivemind_bus_client.serialization import (BINARY_ENCODABLE_TYPES,
-                                               get_bitstring, decode_bitstring)
-from hivemind_bus_client.util import (CLEARTEXT_HANDSHAKE_TYPES, frame_type,
-                                     parse_text_frame, serialize_message,
+                                               get_bitstring, decode_bitstring,
+                                               is_handshake_frame)
+from hivemind_bus_client.util import (parse_text_frame, serialize_message,
                                      unencrypted_frame_allowed)
 from poorman_handshake.asymmetric.utils import load_RSA_key
 
@@ -224,7 +224,6 @@ class HiveMindHTTPClient(threading.Thread):
             return
         # getattr: subclasses and tests build clients without __init__
         noise_transport = getattr(self, "noise_transport", None)
-        unencrypted = noise_transport is None and not self.crypto_key
         if noise_transport is not None:
             # protocol v3: every post-handshake message is a Noise transport
             # frame -- over HTTP it arrives through the binary queue as
@@ -262,6 +261,11 @@ class HiveMindHTTPClient(threading.Thread):
                 # before the handshake completes may arrive in cleartext
                 LOG.error("dropping an unencrypted message on an encrypted session")
                 return
+        elif not is_handshake_frame(message):
+            LOG.error("refusing a frame that is not a HELLO or HANDSHAKE "
+                      "before the handshake, closing connection")
+            self.close_connection()
+            return
 
         if isinstance(message, bytes):
             try:
@@ -290,19 +294,6 @@ class HiveMindHTTPClient(threading.Thread):
         if isinstance(message, dict) and "ciphertext" in message:
             LOG.error("got encrypted message, but could not decrypt!")
             return
-
-        if unencrypted:
-            # CRYPTO-1 §3.5: before the session exists, accept only HELLO and
-            # HANDSHAKE
-            msg_type = frame_type(message)
-            if msg_type is None:
-                LOG.error("dropping a frame of unknown type before the handshake")
-                return
-            if msg_type not in CLEARTEXT_HANDSHAKE_TYPES:
-                LOG.error(f"refusing an unencrypted {msg_type} message before the "
-                          "handshake, closing connection")
-                self.close_connection()
-                return
 
         if isinstance(message, HiveMessage) and message.msg_type == HiveMessageType.BINARY:
             self._handle_binary(message)
