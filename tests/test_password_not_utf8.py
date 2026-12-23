@@ -18,7 +18,7 @@ from hivemind_bus_client.exceptions import InvalidPassword
 from hivemind_bus_client.http_client import HiveMindHTTPClient
 from hivemind_bus_client.identity import NodeIdentity
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
-from hivemind_bus_client.noise import derive_psk, start_noise_handshake
+from hivemind_bus_client.noise import start_noise_handshake
 from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 
 SECRET = "correct horse"
@@ -135,7 +135,7 @@ def test_a_bad_stored_password_can_be_replaced(identity):
 
 def test_on_error_does_not_log_the_text_of_an_encoding_error():
     with pytest.raises(UnicodeEncodeError) as caught:
-        derive_psk(PASSWORD, "node")
+        PASSWORD.encode()
     client = HiveMessageBusClient.__new__(HiveMessageBusClient)
     with patch.object(client, "_clear_connection_state"), \
             patch.object(client, "emitter", create=True), \

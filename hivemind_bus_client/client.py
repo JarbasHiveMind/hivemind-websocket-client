@@ -785,8 +785,11 @@ class HiveMessageBusClient(OVOSBusClient):
             thread = Thread(
                 target=self._run_worker, args=(token,), daemon=True
             )
-            self._set_worker_thread(token, thread)
-            thread.start()
+            # close() joins the thread that it finds here, so a thread that
+            # did not start must not be here
+            with self._worker_lock:
+                thread.start()
+                self._worker_thread = thread
         except Exception:
             self._stop_event.set()
             self._release_worker(token)
