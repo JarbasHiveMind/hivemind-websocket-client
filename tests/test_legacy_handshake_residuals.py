@@ -80,6 +80,7 @@ def test_a_malformed_envelope_is_dropped_instead_of_raising():
     assert proto.hm.crypto_key is None
     assert not proto.hm.handshake_event.is_set()
     assert log.error.called
+    proto.hm.close_connection.assert_called_once()
     # the ERROR line names the exception type only, not the envelope
     assert "00" * 32 not in str(log.error.call_args)
 
