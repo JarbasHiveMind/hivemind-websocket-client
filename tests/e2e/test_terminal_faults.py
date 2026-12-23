@@ -45,9 +45,13 @@ def terminal(monkeypatch, capsys):
     A step is a line, or a function that runs before the next line. After the
     last step comes the end of the input (Ctrl+D).
     """
-    made = []
+    made, opened = [], []
 
     class Client(HiveMessageBusClient):
+        def on_open(self, *args):
+            opened.append(1)
+            super().on_open(*args)
+
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             made.append(self)
@@ -83,7 +87,7 @@ def terminal(monkeypatch, capsys):
         assert not thread.is_alive(), f"the command did not end: {shown}"
         return exit_code[0], shown.out + shown.err
 
-    run.clients = made
+    run.clients, run.opened = made, opened
     yield run
     for client in made:
         client.close()
@@ -132,39 +136,24 @@ def test_a_refusal_during_the_session_ends_with_an_error(hive, terminal):
         master.port,
         lambda: terminal.clients[0].latch_refusal("invalid api key"), "question")
     assert code == 1
-    assert "Error: invalid api key. Check the access key and the password." in shown
+    assert "Error: HiveMind refused this identity: invalid api key. Check" in shown
     assert "Traceback" not in shown
 
 
-def test_a_refusal_for_failed_handshakes_says_how_long_to_wait(hive, terminal):
+def test_a_wrong_password_stops_at_the_first_attempt_and_names_the_wait(hive, terminal):
     master = hive()
-    code, shown = terminal(master.port, password="other-horse-battery-staple-41",
-                           timeout=150)
-    assert code == 1
-    assert "too many failed handshakes" in shown
+    for _ in range(8):
+        terminal.opened.clear()
+        code, shown = terminal(master.port, password="other-horse-battery-staple-41")
+        assert code == 1
+        assert "Traceback" not in shown
+        assert len(shown.splitlines()) == 1, shown
+        if "too many failed handshakes" in shown:
+            break
+        assert "the password is wrong" in shown
+        # the client can connect again before the command reads the cause
+        assert len(terminal.opened) <= 2
     assert "wait 60 seconds" in shown
-    assert "Traceback" not in shown
-    assert len(shown.splitlines()) <= 2, shown
-
-
-@pytest.mark.xfail(strict=True, reason="issue #326: the client reports a wrong "
-                                       "password as a timeout")
-def test_a_wrong_password_stops_at_the_first_attempt(hive, terminal):
-    master = hive()
-    opened = []
-
-    class Counting(scripts.HiveMessageBusClient):
-        def on_open(self, *args):
-            opened.append(1)
-            super().on_open(*args)
-
-    scripts.HiveMessageBusClient = Counting  # undone by monkeypatch
-    code, shown = terminal(master.port, password="other-horse-battery-staple-41",
-                           timeout=150)
-    assert code == 1
-    assert "password" in shown
-    # one more connection can open while the command still waits
-    assert len(opened) <= 2
 
 
 def test_a_server_with_no_tls_is_named(terminal, monkeypatch):

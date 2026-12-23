@@ -15,7 +15,8 @@ from hivemind_bus_client.hive_map import HiveMapper
 from hivemind_bus_client.noise import clear_cached_psks
 from hivemind_bus_client.client import HiveMessageBusClient
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
-from hivemind_bus_client.exceptions import InvalidPassword
+from hivemind_bus_client.exceptions import (IdentityFileCorrupted, InvalidPassword,
+                                            SharedIdentityRefused)
 from hivemind_bus_client.identity import NodeIdentity
 from hivemind_bus_client.util import check_password
 from json_database import JsonConfigXDG
@@ -23,12 +24,29 @@ from ovos_utils.xdg_utils import xdg_config_home
 LOG.set_level("ERROR")
 
 
+#: The application that owns the identity when the user names none and has no
+#: shared identity file
+DEFAULT_APP = "hivemind-client"
+
+
 class _Commands(click.Group):
-    """Ends each command with a short error for a password that is not usable."""
+    """Ends each command with a short error for a fault that the user can repair.
+
+    The library logs the same faults as errors, some with a traceback, so the
+    log is off while a command runs.
+    """
 
     def invoke(self, ctx):
+        websocket_log = logging.getLogger("websocket")
+        levels = LOG.level, websocket_log.level
+        LOG.set_level("CRITICAL")
+        websocket_log.setLevel(logging.CRITICAL)
         try:
             return super().invoke(ctx)
+        except (SharedIdentityRefused, IdentityFileCorrupted) as error:
+            raise click.ClickException(str(error)) from None
+        except ConnectionRefusedError as error:
+            raise click.ClickException(_refusal(str(error))) from None
         except InvalidPassword as error:
             command = "hivemind-client"
             if ctx.params["app"]:
@@ -38,6 +56,9 @@ class _Commands(click.Group):
             raise click.ClickException(
                 f"{error}. To replace the stored password, use "
                 f"\"{command} set-identity --password\".") from None
+        finally:
+            LOG.set_level(levels[0])
+            websocket_log.setLevel(levels[1])
 
 
 @click.group(cls=_Commands)
@@ -66,7 +87,10 @@ def _node_identity(shared_fallback: bool = True) -> NodeIdentity:
     params = ctx.find_root().params if ctx else {}
     app = params.get("app")
     if app:
-        return NodeIdentity(app_name=app, shared_fallback=shared_fallback)
+        try:
+            return NodeIdentity(app_name=app, shared_fallback=shared_fallback)
+        except ValueError as error:  # not a name of an application
+            raise click.ClickException(str(error)) from None
     if params.get("shared"):
         # the deployer asked for the shared file by name, which is the
         # explicit provisioning choice HIVEMIND-CRYPTO-1 §2 allows. Passing
@@ -75,9 +99,12 @@ def _node_identity(shared_fallback: bool = True) -> NodeIdentity:
         return NodeIdentity(identity_file=JsonConfigXDG(
             "_identity", subfolder="hivemind",
             xdg_folder=str(xdg_config_home())))
-    # no --app and no --shared: reads an existing shared file, warns, and
-    # refuses to create one. save() raises with the fix in the message.
-    return NodeIdentity()
+    # no --app and no --shared: reads an existing shared file, and refuses to
+    # create one. save() raises with the fix in the message.
+    identity = NodeIdentity()
+    if shared_fallback and identity.refuses_to_create_shared:
+        return NodeIdentity(app_name=DEFAULT_APP)
+    return identity
 
 
 @hmclient_cmds.command(help="persist node identity / credentials", name="set-identity")
@@ -88,7 +115,7 @@ def _node_identity(shared_fallback: bool = True) -> NodeIdentity:
 @click.option("--siteid", help="location identifier for message.context", type=str, default="")
 def identity_set(key: str, password: str, host: str, port: int, siteid: str):
     if not key and not password and not siteid and not host and not port:
-        raise ValueError("please set at least one of key/password/siteid/host/port")
+        raise click.ClickException("please set at least one of key/password/siteid/host/port")
     identity = _node_identity(shared_fallback=False)
     check_password(password or identity.password)
     if password and password != identity.password:
@@ -122,6 +149,8 @@ def _check_tls(host: str, port: int) -> None:
     A server with no TLS waits for the end of an HTTP request and never
     answers, so without this check the connection attempt has no end.
     """
+    if not host.startswith("wss://"):
+        return
     address = (host.removeprefix("wss://").strip("/[]"), port)
     context = ssl.create_default_context()
     context.check_hostname = False
@@ -141,18 +170,82 @@ def _check_tls(host: str, port: int) -> None:
 
 def _refusal(reason: str) -> str:
     """One error line for a server that refused this client."""
-    if "too many failed handshakes" in reason:
-        return ("HiveMind refused this client: too many failed handshakes. "
-                "Check the password, then wait 60 seconds (the default of the "
-                "server) before you try again.")
+    reason = reason.removeprefix("HiveMind refused this identity: ")
+    line = f"HiveMind refused this identity: {reason}"
     if "forget-server" in reason:
-        return reason
-    return f"{reason}. Check the access key and the password."
+        return line
+    if "too many failed handshakes" in reason:
+        return (f"{line}. Check the password, then wait 60 seconds (the "
+                f"default of the server) before you try again.")
+    return f"{line}. Check the access key and the password."
+
+
+def _connected_node(key: str, password: str, host: str, port: int,
+                    siteid: str) -> tuple[HiveMessageBusClient, str]:
+    """A client with a session, and its site.
+
+    Each argument that is empty comes from the identity of the --app option.
+    While there is no server, this waits.
+    """
+    identity = _node_identity()
+    password = password or identity.password
+    key = key or identity.access_key
+    host = host or identity.default_master
+    siteid = siteid or identity.site_id or "unknown"
+    port = port or identity.default_port or 5678
+    if not key or not password or not host:
+        raise click.ClickException(
+            "NodeIdentity not set, please pass key/password/host or "
+            "call 'hivemind-client set-identity'")
+    if not host.startswith("ws://") and not host.startswith("wss://"):
+        host = "ws://" + host
+
+    node = HiveMessageBusClient(key, host=host, port=port, password=password,
+                                identity=identity)
+    _check_tls(host, port)
+    errors = set()
+
+    def handle_error(error: Exception):
+        if str(error) not in errors:
+            errors.add(str(error))
+            click.echo(f"connection error: {error}", err=True)
+
+    node.emitter.on("error", handle_error)
+    try:
+        # the waits are bounded, because only a bounded wait reports a wrong
+        # password
+        try:
+            node.connect(FakeBus(), site_id=siteid, handshake_max_retries=1)
+            return node, siteid
+        except RuntimeError:
+            click.echo(f"no connection to {host}:{port} yet, the client "
+                       f"continues to try. Press Ctrl+C to stop.", err=True)
+        while True:
+            try:
+                node.wait_for_handshake(max_retries=1)
+                return node, siteid
+            except RuntimeError:
+                continue
+    except BaseException:
+        node.close()
+        raise
+
+
+def _json_object(ctx, param, value: str) -> dict:
+    """The value of --payload."""
+    try:
+        data = json.loads(value)
+    except ValueError as error:
+        raise click.BadParameter(f"not JSON: {error}") from None
+    if not isinstance(data, dict):
+        raise click.BadParameter("not a JSON object")
+    return data
 
 
 def _denial(data: dict) -> str:
     """One line for a message that the server did not accept."""
-    line = f"HiveMind denied '{data['denied_type']}': "
+    # repr() keeps control characters of the server away from the terminal
+    line = f"HiveMind denied {data['denied_type']!r}: "
     if data["code"] == "acl_disallowed_type":
         return line + ("to allow it, run this on the server: hivemind-core "
                        f"allow-msg {shlex.quote(data['denied_type'])} <client id>")
@@ -166,27 +259,11 @@ def _denial(data: dict) -> str:
 @click.option("--port", help="HiveMind port number (default: 5678)", type=int, required=False)
 @click.option("--siteid", help="location identifier for message.context  (default read from identity file)", type=str, default="")
 def terminal(key: str, password: str, host: str, port: int, siteid: str):
-    identity = _node_identity()
-    password = password or identity.password
-    key = key or identity.access_key
-    host = host or identity.default_master
-    siteid = siteid or identity.site_id or "unknown"
-    port = port or identity.default_port or 5678
-
-    if host and not host.startswith("ws://") and not host.startswith("wss://"):
-        host = "ws://" + host
-
-    if not key or not password or not host:
-        raise RuntimeError("NodeIdentity not set, please pass key/password/host or "
-                           "call 'hivemind-client set-identity'")
-
-    if host.startswith("wss://"):
-        _check_tls(host, port)
-    node = HiveMessageBusClient(key, host=host, port=port, password=password,
-                               identity=identity)
+    node, siteid = _connected_node(key, password, host, port, siteid)
+    print("== connected to HiveMind")
     denied = set()
-    errors = set()
     in_session = Event()
+    in_session.set()
 
     def handle_speak(message: Message):
         utt = message.data["utterance"]
@@ -198,11 +275,6 @@ def terminal(key: str, password: str, host: str, port: int, siteid: str):
             denied.add(denial)
             print(_denial(message.data))
 
-    def handle_error(error: Exception):
-        if str(error) not in errors:
-            errors.add(str(error))
-            print(f"connection error: {error}")
-
     def handle_close():
         if in_session.is_set() and not node.stopping:
             in_session.clear()
@@ -210,20 +282,12 @@ def terminal(key: str, password: str, host: str, port: int, siteid: str):
 
     node.on_mycroft("speak", handle_speak)
     node.on_mycroft("hive.policy.denied", handle_denied)
-    node.emitter.on("error", handle_error)
     node.emitter.on("close", handle_close)
 
-    # this command prints one line for each fault that the client logs
-    log_level, websocket_log = LOG.level, logging.getLogger("websocket")
-    websocket_level = websocket_log.level
-    LOG.set_level("CRITICAL")
-    websocket_log.setLevel(logging.CRITICAL)
+    node.emitter.on("auth_rejected", lambda reason: print(
+        f"{_refusal(reason)} Press Enter to stop."))
+
     try:
-        _connect_terminal(node, siteid)
-        print("== connected to HiveMind")
-        in_session.set()
-        node.emitter.on("auth_rejected", lambda reason: print(
-            f"{_refusal(reason)} Press Enter to stop."))
         while True:
             utt = input("Utterance:")
             try:
@@ -241,30 +305,8 @@ def terminal(key: str, password: str, host: str, port: int, siteid: str):
                       "again when the client has connected again by itself.")
     except (KeyboardInterrupt, EOFError):
         print()
-    except ConnectionRefusedError as refusal:
-        raise click.ClickException(_refusal(str(refusal))) from None
     finally:
         node.close()
-        LOG.set_level(log_level)
-        websocket_log.setLevel(websocket_level)
-
-
-def _connect_terminal(node: HiveMessageBusClient, site_id: str) -> None:
-    """Connect, and wait for a server that is down.
-
-    The waits are bounded because only a bounded wait reports a wrong password.
-    """
-    try:
-        node.connect(FakeBus(), site_id=site_id, handshake_max_retries=1)
-        return
-    except RuntimeError:
-        print(f"no connection to {node.config.host}:{node.config.port} yet, "
-              f"the client continues to try. Press Ctrl+C to stop.")
-    while not node.handshake_event.is_set():
-        try:
-            node.wait_for_handshake(max_retries=1)
-        except RuntimeError:
-            continue
 
 
 @hmclient_cmds.command(help="send a single mycroft message",
@@ -274,33 +316,14 @@ def _connect_terminal(node: HiveMessageBusClient, site_id: str) -> None:
 @click.option("--host", help="HiveMind host (default read from identity file)", type=str, default="")
 @click.option("--port", help="HiveMind port number (default: 5678)", type=int, required=False)
 @click.option("--siteid", help="location identifier for message.context  (default read from identity file)", type=str, default="")
-@click.option("--msg", help="ovos message type to inject", type=str)
-@click.option("--payload", help="ovos message.data json", type=str)
-def send_mycroft(key: str, password: str, host: str, port: int, siteid: str, msg: str, payload: str):
-    # like its siblings: the --app identity, both for the credentials and
-    # for the keys the client presents
-    identity = _node_identity()
-    password = password or identity.password
-    key = key or identity.access_key
-    host = host or identity.default_master
-    siteid = siteid or identity.site_id or "unknown"
-    port = port or identity.default_port or 5678
-
-    if host and not host.startswith("ws://") and not host.startswith("wss://"):
-        host = "ws://" + host
-
-    if not key or not password or not host:
-        raise RuntimeError("NodeIdentity not set, please pass key/password/host or "
-                           "call 'hivemind-client set-identity'")
-
-    node = HiveMessageBusClient(key, host=host, port=port, password=password,
-                                identity=identity)
-    node.connect(FakeBus(), site_id=siteid)
-
-    node.connected_event.wait()
+@click.option("--msg", help="ovos message type to inject", type=str, required=True)
+@click.option("--payload", help="ovos message.data json", type=str, required=True,
+              callback=_json_object)
+def send_mycroft(key: str, password: str, host: str, port: int, siteid: str, msg: str, payload: dict):
+    node, siteid = _connected_node(key, password, host, port, siteid)
     print("== connected to HiveMind")
 
-    node.emit_mycroft(Message(msg, json.loads(payload)))
+    node.emit_mycroft(Message(msg, payload))
 
     node.close()
 
@@ -312,28 +335,11 @@ def send_mycroft(key: str, password: str, host: str, port: int, siteid: str, msg
 @click.option("--host", help="HiveMind host (default read from identity file)", type=str, default="")
 @click.option("--port", help="HiveMind port number (default: 5678)", type=int, required=False)
 @click.option("--siteid", help="location identifier for message.context  (default read from identity file)", type=str, default="")
-@click.option("--msg", help="ovos message type to inject", type=str)
-@click.option("--payload", help="ovos message.data json", type=str)
-def escalate(key: str, password: str, host: str, port: int, siteid: str, msg: str, payload: str):
-    identity = _node_identity()
-    password = password or identity.password
-    key = key or identity.access_key
-    host = host or identity.default_master
-    siteid = siteid or identity.site_id or "unknown"
-    port = port or identity.default_port or 5678
-
-    if host and not host.startswith("ws://") and not host.startswith("wss://"):
-        host = "ws://" + host
-
-    if not key or not password or not host:
-        raise RuntimeError("NodeIdentity not set, please pass key/password/host or "
-                           "call 'hivemind-client set-identity'")
-
-    node = HiveMessageBusClient(key, host=host, port=port, password=password,
-                               identity=identity)
-    node.connect(FakeBus(), site_id=siteid)
-
-    node.connected_event.wait()
+@click.option("--msg", help="ovos message type to inject", type=str, required=True)
+@click.option("--payload", help="ovos message.data json", type=str, required=True,
+              callback=_json_object)
+def escalate(key: str, password: str, host: str, port: int, siteid: str, msg: str, payload: dict):
+    node, siteid = _connected_node(key, password, host, port, siteid)
     print("== connected to HiveMind")
 
     # HIVEMIND-MSG-1 §4: an ESCALATE payload "is itself a HiveMessage (a
@@ -351,7 +357,7 @@ def escalate(key: str, password: str, host: str, port: int, siteid: str, msg: st
     # the message.
     hm = HiveMessage(HiveMessageType.ESCALATE,
                      HiveMessage(HiveMessageType.BUS,
-                                 Message(msg, json.loads(payload))),
+                                 Message(msg, payload)),
                      target_site_id=siteid)
     node.emit(hm)
 
@@ -365,28 +371,11 @@ def escalate(key: str, password: str, host: str, port: int, siteid: str, msg: st
 @click.option("--host", help="HiveMind host (default read from identity file)", type=str, default="")
 @click.option("--port", help="HiveMind port number (default: 5678)", type=int, required=False)
 @click.option("--siteid", help="location identifier for message.context  (default read from identity file)", type=str, default="")
-@click.option("--msg", help="ovos message type to inject", type=str)
-@click.option("--payload", help="ovos message.data json", type=str)
-def propagate(key: str, password: str, host: str, port: int, siteid: str, msg: str, payload: str):
-    identity = _node_identity()
-    password = password or identity.password
-    key = key or identity.access_key
-    host = host or identity.default_master
-    siteid = siteid or identity.site_id or "unknown"
-    port = port or identity.default_port or 5678
-
-    if host and not host.startswith("ws://") and not host.startswith("wss://"):
-        host = "ws://" + host
-
-    if not key or not password or not host:
-        raise RuntimeError("NodeIdentity not set, please pass key/password/host or "
-                           "call 'hivemind-client set-identity'")
-
-    node = HiveMessageBusClient(key, host=host, port=port, password=password,
-                               identity=identity)
-    node.connect(FakeBus(), site_id=siteid)
-
-    node.connected_event.wait()
+@click.option("--msg", help="ovos message type to inject", type=str, required=True)
+@click.option("--payload", help="ovos message.data json", type=str, required=True,
+              callback=_json_object)
+def propagate(key: str, password: str, host: str, port: int, siteid: str, msg: str, payload: dict):
+    node, siteid = _connected_node(key, password, host, port, siteid)
     print("== connected to HiveMind")
 
     # §4 again: the payload of a PROPAGATE is a nested envelope, not the
@@ -395,7 +384,7 @@ def propagate(key: str, password: str, host: str, port: int, siteid: str, msg: s
     # on `escalate`.
     hm = HiveMessage(HiveMessageType.PROPAGATE,
                      HiveMessage(HiveMessageType.BUS,
-                                 Message(msg, json.loads(payload))),
+                                 Message(msg, payload)),
                      target_site_id=siteid)
     node.emit(hm)
 
@@ -406,7 +395,12 @@ def propagate(key: str, password: str, host: str, port: int, siteid: str, msg: s
                        name="test-identity")
 @click.option("--timeout", help="seconds to wait before giving up", type=float, default=30.0)
 def test_identity(timeout: float):
-    node = HiveMessageBusClient(identity=_node_identity())
+    identity = _node_identity()
+    try:
+        node = HiveMessageBusClient(identity=identity)
+    except RuntimeError as error:  # a credential is missing
+        raise click.ClickException(str(error)) from None
+    _check_tls(node._host, node._port)
 
     # Bounded on purpose. connect() defaults to retrying the handshake
     # forever, so a refused identity used to hang here indefinitely while the
@@ -433,10 +427,8 @@ def test_identity(timeout: float):
     reason = refusal or node._auth_rejected
     if reason:
         reason = reason.removeprefix("HiveMind refused this identity: ")
-        if "forget-server" in reason:
-            raise click.ClickException(
-                f"HiveMind refused this identity: {reason}"
-            )
+        if "forget-server" in reason or "too many failed handshakes" in reason:
+            raise click.ClickException(_refusal(reason))
         raise click.ClickException(
             f"HiveMind refused this identity: {reason}\n"
             f"Check the access key and password with 'hivemind-client "
@@ -477,7 +469,7 @@ def forget_server(host: str, port: int, pinned_key: str):
     port = port or identity.default_port or 5678
     pin_id = f"{host}:{port}"
     if not host and not pinned_key:
-        raise ValueError("please set --host, no default master in the identity file")
+        raise click.ClickException("please set --host, no default master in the identity file")
     if identity.uses_shared_fallback:
         # the pin lives in the shared file until this application has its own
         print(f"{identity.app_name} has no identity file of its own: this pin is "
@@ -551,30 +543,10 @@ def reset_keys():
 def ping(key: str, password: str, host: str, port: int, siteid: str,
          timeout: float, output_json: bool):
     """Send a PING flood and collect responsive PINGs to map the hive topology."""
-    identity = _node_identity()
-    password = password or identity.password
-    key = key or identity.access_key
-    host = host or identity.default_master
-    siteid = siteid or identity.site_id or "unknown"
-    port = port or identity.default_port or 5678
-
-    if not key or not password or not host:
-        raise RuntimeError("NodeIdentity not set, please pass key/password/host or "
-                           "call 'hivemind-client set-identity'")
-
-    if not host.startswith("ws://") and not host.startswith("wss://"):
-        host = "ws://" + host
-
     mapper = HiveMapper()
     flood_id = str(uuid.uuid4())
-    my_peer = f"{identity.name or 'hivemind-client'}::{flood_id[:8]}"
-
-    node = HiveMessageBusClient(key, host=host, port=port, password=password,
-                               identity=identity)
-    node.connect(FakeBus(), site_id=siteid)
-    if not node.connected_event.wait(timeout=10):
-        print("[ERROR] Failed to connect to HiveMind within 10 seconds")
-        return
+    node, siteid = _connected_node(key, password, host, port, siteid)
+    my_peer = f"{node.identity.name or 'hivemind-client'}::{flood_id[:8]}"
     print(f"== connected to HiveMind, sending PING (timeout={timeout}s)")
 
     mapper.start_ping(flood_id)

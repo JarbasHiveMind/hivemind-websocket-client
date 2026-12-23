@@ -227,6 +227,7 @@ class TestARoutingCommandSendsAnEnvelope(unittest.TestCase):
         class _Node:
             def __init__(self, *a, **kw):
                 self.connected_event = unittest.mock.MagicMock()
+                self.emitter = unittest.mock.MagicMock()
 
             def connect(self, *a, **kw):
                 pass

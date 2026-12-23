@@ -64,13 +64,14 @@ def test_an_identity_file_and_an_app_name_together_are_refused(tmp_path):
 @pytest.mark.parametrize("args, expected", [
     (["--app", "voice-sat", "forget-server", "--host", "hub"],
      {"app_name": "voice-sat", "shared_fallback": True}),
-    (["forget-server", "--host", "hub"], {}),      # no --app: the call is unchanged
+    (["forget-server", "--host", "hub"], {}),      # no --app and a shared file
 ])
 def test_the_cli_app_option_selects_the_application_identity(args, expected):
     from hivemind_bus_client import scripts
     with patch.object(scripts, "NodeIdentity") as node_identity:
         node_identity.return_value.forget_noise_key.return_value = False
         node_identity.return_value.pinned_noise_keys = {}
+        node_identity.return_value.refuses_to_create_shared = False
         result = CliRunner().invoke(scripts.hmclient_cmds, args)
     assert result.exit_code == 0, result.output
     node_identity.assert_called_once_with(**expected)
@@ -80,7 +81,7 @@ def test_the_cli_app_option_selects_the_application_identity(args, expected):
     ("terminal", []),
     ("escalate", ["--msg", "speak", "--payload", "{}"]),
     ("propagate", ["--msg", "speak", "--payload", "{}"]),
-    ("ping", []),
+    ("ping", ["--timeout", "0"]),
 ])
 def test_connecting_commands_hand_the_application_identity_to_the_client(command, extra):
     """The client must present the application's own Noise key and pin store.

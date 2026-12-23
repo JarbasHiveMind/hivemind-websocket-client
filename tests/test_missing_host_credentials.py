@@ -27,6 +27,6 @@ def test_missing_host_reports_identity_error(tmp_path, command, extra):
         result = CliRunner().invoke(
             scripts.hmclient_cmds, ["--app", "test-app", command] + extra)
 
-    assert isinstance(result.exception, RuntimeError), repr(result.exception)
-    assert "NodeIdentity not set" in str(result.exception)
+    assert isinstance(result.exception, SystemExit), repr(result.exception)
+    assert "NodeIdentity not set" in result.output
     client.assert_not_called()

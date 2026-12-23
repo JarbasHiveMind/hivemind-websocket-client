@@ -21,7 +21,7 @@ hivemind-client --app docs-sat test-identity
 
 ## Steps
 
-1. Choose the identity with a group option before the subcommand: `--app <name>` for the application's own file, or `--shared` for the shared file. With neither, the CLI reads an existing shared file and refuses to create one. [Identity](identity.md) explains the three cases.
+1. Choose the identity with a group option before the subcommand: `--app <name>` for the application's own file, or `--shared` for the shared file. With neither, the CLI reads the shared file when it exists. When it does not exist, the commands that connect use the file of the application `hivemind-client`, and `set-identity` refuses to create the shared file. [Identity](identity.md) explains the three cases.
 2. Store the credentials once with `set-identity`.
 3. Run the other commands. Each one reads the key, password, host, port and site from the identity. An option on the command line takes precedence over the identity.
 
@@ -191,7 +191,7 @@ Makes a new RSA key pair, prints the public key and saves the identity. With `--
 | `--port INTEGER` | `default_port` of the identity, then 5678 |
 | `--siteid TEXT` | `site_id` of the identity, then `unknown` |
 
-Without a key, a password or a host, these commands raise `RuntimeError: NodeIdentity not set, please pass key/password/host or call 'hivemind-client set-identity'`. An empty host in the identity counts as no host.
+Without a key, a password or a host, these commands print `Error: NodeIdentity not set, please pass key/password/host or call 'hivemind-client set-identity'` and stop with exit code 1. An empty host in the identity counts as no host.
 
 ---
 [← Identity](identity.md) · [Home](index.md) · [Messages →](messages.md)
