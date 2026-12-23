@@ -67,7 +67,7 @@ def parse_text_frame(message: Union[str, bytes, bytearray, Dict]) -> Optional[Di
         return message
     try:
         frame = json.loads(message)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     return frame if isinstance(frame, dict) else None
 

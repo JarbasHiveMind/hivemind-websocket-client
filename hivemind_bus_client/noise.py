@@ -19,6 +19,7 @@ the ``poorman_handshake.noise`` primitive:
 Protocol version 2 and below are untouched: this module is only entered when
 both peers negotiate version 3.
 """
+import functools
 import hashlib
 import json
 import logging
@@ -367,6 +368,11 @@ class NoiseTransport:
 
 #: Cached pre-shared keys, beside the static key.
 #:
+#: Through ``HiveMindSlaveProtocol`` the file holds only keys derived from
+#: the password that the identity file beside it already stores in clear, so
+#: it exposes nothing more; a direct caller chooses with ``persist_psk``.
+#: The key of any other password stays in memory.
+#:
 #: Only the key is stored. A fingerprint of the password would make rotation
 #: cheap to detect, but it would also put a fast hash of the password in the
 #: same file as the key it protects -- and a fast hash is exactly the offline
@@ -409,8 +415,8 @@ def _readable_by_others(path: str) -> bool:
         return False
 
 
-def _read_psk_cache(path: str) -> Dict[str, Any]:
-    """The cache file's contents, or an empty cache for anything unusable.
+def _read_psk_cache(path: str) -> Optional[Dict[str, Any]]:
+    """The cache file's contents, empty when there is no file, None when refused.
 
     Derivable state: a damaged, oversized or too-permissive cache costs one
     derivation, never a failed connection. A file others can read is refused
@@ -419,14 +425,14 @@ def _read_psk_cache(path: str) -> Dict[str, Any]:
     """
     try:
         if os.path.getsize(path) > _MAX_CACHE_BYTES or _readable_by_others(path):
-            return {}
+            return None
         with open(path, "r", encoding="utf-8") as handle:
             cache = json.load(handle)
     except FileNotFoundError:
         return {}
     except (OSError, ValueError, RecursionError):
-        return {}
-    return cache if isinstance(cache, dict) else {}
+        return None
+    return cache if isinstance(cache, dict) else None
 
 
 def _write_private_json(path: str, payload: dict) -> None:
@@ -483,7 +489,7 @@ def load_cached_psk(key_path: Optional[str], node_id: str,
     path = _psk_cache_path(key_path)
     if not path or not _cacheable_node_id(node_id):
         return None
-    encoded = _read_psk_cache(path).get(_cache_entry(node_id, scope))
+    encoded = (_read_psk_cache(path) or {}).get(_cache_entry(node_id, scope))
     if not isinstance(encoded, str):
         return None
     try:
@@ -514,7 +520,7 @@ def save_cached_psk(key_path: Optional[str], node_id: str,
         directory = os.path.dirname(path)
         if directory:
             os.makedirs(directory, exist_ok=True)
-        cache = _read_psk_cache(path)
+        cache = _read_psk_cache(path) or {}
         entry = _cache_entry(node_id, scope)
         if cache.get(entry) == psk.hex():
             return
@@ -533,13 +539,18 @@ def forget_cached_psk(key_path: Optional[str], node_id: str,
     """Drop a stored key.
 
     Called when the hub rejects the key we offered, which is how a rotated
-    password is noticed: the next attempt derives from the current one.
+    password is noticed: the next attempt derives from the current one. Also
+    called for a password that must leave no key on disk. A refused file can
+    still hold the key, so the whole file goes: no key in it is ever used.
     """
     path = _psk_cache_path(key_path)
     if not path or not _cacheable_node_id(node_id):
         return
     try:
         cache = _read_psk_cache(path)
+        if cache is None:
+            clear_cached_psks(key_path)
+            return
         if cache.pop(_cache_entry(node_id, scope), None) is None:
             return
         _write_private_json(path, cache)
@@ -565,6 +576,15 @@ def clear_cached_psks(key_path: Optional[str]) -> None:
         LOG.debug("could not clear the Noise PSK cache at %s", path)
 
 
+@functools.lru_cache(maxsize=_MAX_CACHE_ENTRIES)
+def _derive_psk_once(password: Union[str, bytes], node_id: str) -> bytes:
+    """``derive_psk``, run once per password and server in this process.
+
+    The password is part of the key, so an entry is never stale.
+    """
+    return derive_psk(password, node_id=node_id)
+
+
 def start_noise_handshake(initiator: bool,
                           pattern: str,
                           suite: str,
@@ -575,7 +595,8 @@ def start_noise_handshake(initiator: bool,
                           remote_pubkey: Optional[str] = None,
                           *,
                           psk: Optional[bytes] = None,
-                          cache_scope: Optional[str] = None
+                          cache_scope: Optional[str] = None,
+                          persist_psk: bool = True
                           ) -> "NoiseHandShake":
     """Initialize a Noise handshake for a HiveMind protocol-v3 connection.
 
@@ -595,9 +616,9 @@ def start_noise_handshake(initiator: bool,
         prologue: bytes from :func:`build_prologue`.
         key_path: where the static X25519 private key persists. On the
             initiating side the derived PSK is cached beside it
-            (``<key>_psks.json``), so the directory must be writable and
-            private to this identity; without a ``key_path`` nothing is
-            cached and every connection derives.
+            (``<key>_psks.json``) when ``persist_psk`` is true, so the
+            directory must be writable and private to this identity;
+            without a ``key_path`` no PSK reaches disk.
         remote_pubkey: hex-encoded pinned remote static key (required for
             ``KKpsk0``).
         cache_scope: the initiator's access key, which partitions its cache
@@ -615,6 +636,9 @@ def start_noise_handshake(initiator: bool,
             node — a mismatched psk does not fail locally, it makes the
             handshake fail on the peer. Takes precedence over ``password``
             when both are given, matching :class:`NoiseHandShake`.
+        persist_psk: whether the derived PSK may be on disk. Pass False for a
+            password that is not stored beside ``key_path``: the PSK is then
+            kept in memory only, and a stored entry is neither used nor kept.
     """
     if not NOISE_SUPPORTED:
         raise NoiseHandshakeFailed(
@@ -627,19 +651,33 @@ def start_noise_handshake(initiator: bool,
         os.makedirs(os.path.dirname(key_path), exist_ok=True)
 
     # argon2id at 64 MiB, and the answer never changes for a password and a
-    # node id -- so derive once and keep it beside the static key. A caller
-    # that already has one keeps precedence; this only fills in the case where
-    # the password would otherwise be re-derived on every connection.
+    # node id -- so derive once and keep it. Where the key lives depends on
+    # the password: the stored password may stay beside the static key (the
+    # identity file holds that password in clear already), a passed password
+    # stays in memory only. A caller that already has a key keeps precedence;
+    # this only fills in the case where the password would otherwise be
+    # re-derived on every connection.
     #
     # Initiator only. On the listening side ``node_id`` is our own while the
     # password varies per client, so a node-keyed cache would collide between
     # clients and would collect every client's PSK into one file; the hub
     # keeps its own bounded LRU instead.
     if psk is None and initiator and password is not None:
-        psk = load_cached_psk(key_path, node_id, cache_scope)
-        if psk is None:
-            psk = derive_psk(password, node_id=node_id)
-            save_cached_psk(key_path, node_id, psk, cache_scope)
+        if persist_psk:
+            # the stored password keeps the old path: disk cache, and a
+            # derivation on every miss
+            psk = load_cached_psk(key_path, node_id, cache_scope)
+            if psk is None:
+                psk = derive_psk(password, node_id=node_id)
+                save_cached_psk(key_path, node_id, psk, cache_scope)
+        else:
+            # a passed password leaves nothing on disk: drop any entry an
+            # older client stored for this server and access key, and derive
+            # in memory only
+            forget_cached_psk(key_path, node_id, cache_scope)
+            # an oversized node id is not worth keeping in memory either
+            derive = _derive_psk_once if _cacheable_node_id(node_id) else derive_psk
+            psk = derive(password, node_id=node_id)
 
     try:
         return NoiseHandShake(

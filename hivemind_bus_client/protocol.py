@@ -20,7 +20,7 @@ from hivemind_bus_client.client import HiveMessageBusClient
 from hivemind_bus_client.encryption import SupportedEncodings, SupportedCiphers, optimal_ciphers, hybrid_decrypt
 from hivemind_bus_client.hive_map import FloodIdCache, HiveMapper
 from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
-from hivemind_bus_client.message import HiveMessage, HiveMessageType
+from hivemind_bus_client.message import HiveMessage, HiveMessageType, shape_error
 from hivemind_bus_client.util import check_password
 from hivemind_bus_client.noise import (NOISE_PATTERN_KK, NOISE_SUPPORTED, PROTOCOL_V3,
                                        NoiseTransport, NoiseHandshakeFailed,
@@ -723,7 +723,11 @@ class HiveMindSlaveProtocol:
                 initiator=True, pattern=pattern, suite=suite, psk=psk,
                 password=self.hm.password, node_id=node_id,
                 prologue=prologue, key_path=self.identity.noise_key,
-                remote_pubkey=pinned, cache_scope=self.hm.key)
+                remote_pubkey=pinned, cache_scope=self.hm.key,
+                # the identity file already stores its own password in clear;
+                # any other password must leave nothing on disk, one that is
+                # set on the identity object and not saved included
+                persist_psk=self.hm.password == self.identity._password_on_disk())
             self._noise_pattern = pattern
             noise_payload = canonical_json({
                 "binarize": self.binarize,
@@ -1505,10 +1509,13 @@ class HiveMindSlaveProtocol:
             if self.query_liveness is not None:
                 self.query_liveness.cancel()
             return
-        assert message.payload.msg_type in [HiveMessageType.BUS, HiveMessageType.INTERCOM]
-        if message.payload.msg_type == HiveMessageType.INTERCOM:
+        inner = message.payload.msg_type
+        if inner not in (HiveMessageType.BUS, HiveMessageType.INTERCOM):
+            LOG.warning(f"dropping a QUERY with a payload of type {inner}")
+            return
+        if inner == HiveMessageType.INTERCOM:
             # using INTERCOM allows end2end privacy, nodes along the chain can't read responses
-            self.handle_intercom(message)
+            self.handle_intercom(message.payload)
         elif message.payload.msg_type == HiveMessageType.BUS:
             if self.query_liveness is not None:
                 if message.payload.payload.msg_type == "hive.query.timeout":
@@ -1538,7 +1545,10 @@ class HiveMindSlaveProtocol:
             LOG.debug("CASCADE stream complete from a responder: "
                       f"{(message.metadata or {}).get('query_id')}")
             return
-        assert message.payload.msg_type == HiveMessageType.BUS
+        inner = message.payload.msg_type
+        if inner != HiveMessageType.BUS:
+            LOG.warning(f"dropping a CASCADE with a payload of type {inner}")
+            return
 
         # using INTERCOM allows end2end privacy, nodes along the chain can't read responses
         if self.cascade_aggregator is None or self.cascade_aggregator._resolved:
@@ -1595,6 +1605,12 @@ class HiveMindSlaveProtocol:
                 else:
                     LOG.debug("failed to decrypt INTERCOM, not for us")
                 return False
+
+        decrypted = message.payload
+        reason = shape_error(decrypted) if isinstance(decrypted, HiveMessage) else None
+        if reason:
+            LOG.warning(f"dropping a decrypted INTERCOM message: {reason}")
+            return False
 
         # the check the premature assert was trying to make, now that the
         # value exists: after decryption the inner payload must be a BUS
