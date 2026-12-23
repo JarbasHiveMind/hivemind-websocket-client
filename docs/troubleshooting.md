@@ -67,7 +67,7 @@ In Python, a wrong password has these results:
 | `AsyncHiveMessageBusClient.connect(handshake_max_retries=3)` | Raises `RuntimeError("timed out waiting for handshake")`, which is also the error of a slow server. `test-identity` finds the cause. |
 | `AsyncHiveMessageBusClient.connect()` | Does not return. Pass `handshake_max_retries`. |
 
-When the server already refuses the access key, all four calls raise `ConnectionRefusedError` with the reason `too many failed handshakes`.
+When the server already refuses the access key, both `HiveMessageBusClient` calls raise `ConnectionRefusedError` with the reason `too many failed handshakes`. The two `AsyncHiveMessageBusClient` calls do the same only when the identity has no pinned key for this server. An identity that connected before has one. The async calls then give the results of the table, also with the correct password ([#348](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/348)).
 
 The background reconnect of `HiveMessageBusClient` stops when you call `close()` or when the server refuses the access key. It does not start again by itself. `AsyncHiveMessageBusClient` has no background reconnect. For both clients, call `close()` when you catch the error, then make a new client with the correct password. A second `connect()` on the same client is not reliable ([#346](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/346)).
 
