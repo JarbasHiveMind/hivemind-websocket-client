@@ -7,6 +7,8 @@ would replace the pipeline that the operator of the server configured.
 import pytest
 from hivescope import Link, TopologyBuilder
 from ovos_config.config import Configuration
+from ovos_config.locations import DEFAULT_CONFIG
+from ovos_config.models import LocalConf
 
 OWN_PIPELINE = ["ovos-padatious-pipeline-plugin-high",
                 "ovos-fallback-pipeline-plugin-low"]
@@ -21,7 +23,7 @@ def _configure_pipeline(pipeline):
 def sessions():
     """The session in the HELLO of a satellite with a pipeline of its own, and
     of a satellite that has only the shipped configuration."""
-    shipped = Configuration.default["intents"]["pipeline"]
+    shipped = LocalConf(DEFAULT_CONFIG)["intents"]["pipeline"]
     topology = TopologyBuilder()
     master = topology.add_master("M0")
     first = topology.add_satellite("S0", master, link=Link())
@@ -44,8 +46,6 @@ def test_a_configured_pipeline_is_declared(sessions):
     assert declared["pipeline"] == OWN_PIPELINE
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#420")
 def test_the_shipped_pipeline_is_not_declared(sessions):
     (_, declared), _, second = sessions
     assert declared["session_id"] == second.shim.session_id

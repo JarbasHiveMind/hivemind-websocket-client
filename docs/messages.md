@@ -50,6 +50,22 @@ bus {'utterance': 'hello'}
 4. Listen with `client.on(HiveMessageType.X, handler)` for envelopes, or `client.on_mycroft("speak", handler)` for OVOS messages inside `BUS`.
 5. Wait for one answer with `wait_for_message`, `wait_for_payload`, `wait_for_mycroft`, `wait_for_response` or `wait_for_payload_response`. Each takes a `timeout` in seconds (default 3) and returns `None` when it runs out.
 
+## The session of a satellite
+
+After the handshake, the client sends its session to the server in a `HELLO`. The session has the language, the location and the units from the OVOS configuration of the satellite (`mycroft.conf`).
+
+The session has a `pipeline` only when `intents.pipeline` in that configuration is not the list that `ovos-config` ships:
+
+```json
+{
+  "intents": {
+    "pipeline": ["ovos-padatious-pipeline-plugin-high", "ovos-fallback-pipeline-plugin-low"]
+  }
+}
+```
+
+Without a pipeline of its own, the satellite uses the pipeline of the server. The plugins of the pipeline run on the server, so name only plugins that the server has.
+
 ## Message types
 
 `HiveMessageType` in `hivemind_bus_client/message.py`. The binary code is the 5-bit type code of a binary frame (`_INT2TYPE` in `serialization.py`).

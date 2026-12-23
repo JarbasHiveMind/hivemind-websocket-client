@@ -14,6 +14,9 @@ from ovos_bus_client import Message as MycroftMessage
 from ovos_bus_client import MessageBusClient
 from ovos_bus_client.message import Message
 from ovos_bus_client.session import Session, SessionManager
+from ovos_config.config import Configuration
+from ovos_config.locations import DEFAULT_CONFIG
+from ovos_config.models import LocalConf
 from ovos_utils.log import LOG
 
 from hivemind_bus_client.client import HiveMessageBusClient
@@ -77,6 +80,23 @@ def _pw_min_bits() -> float:
         "HIVEMIND_DISABLE_PASSWORD_STRENGTH_CHECK", ""
     ).strip().lower() in ("1", "true", "yes", "on")
     return 0.0 if disabled else 40.0
+
+
+def _hello_session(session_id: str) -> dict:
+    """The session that the HELLO declares, with a pipeline only when this
+    device has one of its own.
+
+    ``Session`` always has a pipeline, because ``ovos-config`` ships one. The
+    server uses a declared pipeline for each message of the connection, so the
+    shipped one would replace the pipeline that its operator configured.
+    """
+    session = Session(session_id).serialize()
+    configured = (Configuration().get("intents") or {}).get("pipeline")
+    # not Configuration.default: the layers above it are merged into that object
+    shipped = (LocalConf(DEFAULT_CONFIG).get("intents") or {}).get("pipeline")
+    if not configured or configured == shipped:
+        session.pop("pipeline", None)
+    return session
 
 
 class CascadeAggregator:
@@ -804,10 +824,9 @@ class HiveMindSlaveProtocol:
                  f"(pattern={self._noise_pattern})")
 
         # first Noise transport message: session data + site id + pubkey
-        sess = Session(self.hm.session_id)
         self._emit(HiveMessage(HiveMessageType.HELLO,
                                  {"pubkey": self.identity.public_key,
-                                  "session": sess.serialize(),
+                                  "session": _hello_session(self.hm.session_id),
                                   "site_id": self.site_id}))
         self.hm.handshake_event.set()
 
@@ -1040,9 +1059,8 @@ class HiveMindSlaveProtocol:
         self._legacy_handshake_started = False
 
         # now that communication is secure, send our Session data and other personal info
-        sess = Session(self.hm.session_id)
         msg = HiveMessage(HiveMessageType.HELLO, {"pubkey": self.identity.public_key,
-                                                  "session": sess.serialize(),
+                                                  "session": _hello_session(self.hm.session_id),
                                                   "site_id": self.site_id})
         self._emit(msg)
         self.hm.handshake_event.set()
