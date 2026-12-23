@@ -55,7 +55,8 @@ from hivemind_bus_client.keepalive import websocket_keepalive_options
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
 from hivemind_bus_client.serialization import (BINARY_ENCODABLE_TYPES,
                                                HiveMindBinaryPayloadType,
-                                               decode_bitstring, get_bitstring)
+                                               decode_bitstring, get_bitstring,
+                                               is_handshake_frame)
 from hivemind_bus_client.util import (parse_text_frame, serialize_message,
                                      unencrypted_frame_allowed)
 
@@ -137,6 +138,10 @@ class AsyncHiveMessageBusClient:
         reply = await bus.wait_for_response(query, timeout=3.0)
         await bus.close()
     """
+
+    # True from a refused cleartext message until the next connection opens:
+    # frames that are already in the receive buffer arrive before the close
+    _refused_cleartext = False
 
     #: Older async clients pinned the server key under its ``node_id``. The
     #: slave protocol checks that pin when there is no host:port pin.
@@ -379,6 +384,7 @@ class AsyncHiveMessageBusClient:
             self._ws = await websockets.connect(
                 url, ssl=ssl_ctx, **self._websocket_keepalive_options()
             )
+            self._refused_cleartext = False
             if self.protocol is not None:
                 self.protocol.connection_opened()
             self.connected_event.set()
@@ -579,6 +585,8 @@ class AsyncHiveMessageBusClient:
 
     def on_message(self, message):
         """Decode + dispatch a single WS frame. Mirrors the sync client."""
+        if self._refused_cleartext:
+            return
         if self.noise_transport is not None:
             # protocol v3: every post-handshake message is a Noise transport
             # message; there is no cleartext v3 session (CRYPTO-1 §3.4.5)
@@ -611,6 +619,12 @@ class AsyncHiveMessageBusClient:
                 # before the handshake completes may arrive in cleartext
                 LOG.error("dropping an unencrypted message on an encrypted session")
                 return
+        elif not is_handshake_frame(message):
+            self._refused_cleartext = True
+            LOG.error("refusing a frame that is not a HELLO or HANDSHAKE "
+                      "before the handshake, closing connection")
+            asyncio.ensure_future(self.close_connection())
+            return
 
         if isinstance(message, (bytes, bytearray)):
             try:

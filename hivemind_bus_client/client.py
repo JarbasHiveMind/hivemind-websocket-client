@@ -44,6 +44,7 @@ from hivemind_bus_client.serialization import (
     HiveMindBinaryPayloadType,
     decode_bitstring,
     get_bitstring,
+    is_handshake_frame,
 )
 from hivemind_bus_client.util import (parse_text_frame, serialize_message,
                                      unencrypted_frame_allowed)
@@ -1016,6 +1017,11 @@ class HiveMessageBusClient(OVOSBusClient):
                 # before the handshake completes may arrive in cleartext
                 LOG.error("dropping an unencrypted message on an encrypted session")
                 return
+        elif not is_handshake_frame(message):
+            LOG.error("refusing a frame that is not a HELLO or HANDSHAKE "
+                      "before the handshake, closing connection")
+            self.close_connection()
+            return
 
         if isinstance(message, bytes):
             try:
