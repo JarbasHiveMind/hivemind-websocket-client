@@ -2,6 +2,7 @@ import json
 import sys
 import zlib
 from inspect import signature
+from typing import Union
 
 from bitstring import BitArray, Bits, ReadError
 
@@ -196,6 +197,21 @@ class _FrameReader:
         chunk = self._bits[self.pos:end]
         self.pos = end
         return chunk
+
+
+def is_handshake_frame(frame: Union[bytes, str, dict]) -> bool:
+    """True for a readable cleartext HELLO or HANDSHAKE.
+
+    No other frame is valid before the session exists (HIVEMIND-CRYPTO-1 §3.5,
+    HIVEMIND-MSG-1 §3).
+    """
+    try:
+        message = (decode_bitstring(bytes(frame))
+                   if isinstance(frame, (bytes, bytearray))
+                   else HiveMessage.from_wire(frame))
+    except Exception:  # noqa: BLE001 - any failure means that it is unreadable
+        return False
+    return message.msg_type in (HiveMessageType.HELLO, HiveMessageType.HANDSHAKE)
 
 
 def decode_bitstring(bitstr):
