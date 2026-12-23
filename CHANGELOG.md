@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.9a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.9a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.8a1...1.3.9a1)
+
+**Merged pull requests:**
+
+- fix: send upstream messages of the local bus on the async client [\#373](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/373) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.8a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.8a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.7a1...1.3.8a1)
@@ -333,10 +341,6 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.14a1...1.1.14a2)
 
-**Merged pull requests:**
-
-- test: round-trip every advertised encoding, not three of seven [\#248](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/248) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.1.14a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.14a1) (2026-09-16)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.13a1...1.1.14a1)
@@ -348,7 +352,6 @@
 **Merged pull requests:**
 
 - fix: retry a failed KKpsk0 once with XXpsk2 and keep the pinned key [\#250](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/250) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-- fix: retry a hub that accepts TCP but never answers the websocket upgrade [\#249](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/249) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.1.12a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.12a1) (2026-09-16)
 
