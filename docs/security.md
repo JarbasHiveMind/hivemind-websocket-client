@@ -222,6 +222,7 @@ unnamed-node_noise_psks.json
 The client derives the key on a separate thread, so it answers keepalive pings during the derivation. A device can need more than one minute for the key and still connect with the default keepalive.
 
 - The salt comes from the `node_id` in the server HELLO, so the first derivation starts after the connection opens.
+- One derivation runs at a time. It does not stop when its connection closes or when you call `close()`, because argon2id has no way to stop. The thread is a daemon thread, so it does not delay the end of the process. A derivation of a closed connection that did not start yet does not run.
 - The process keeps the derived key in memory. When the connection closes during the derivation, the next connection uses the same key.
 - A handshake message goes only to the connection that it was made for.
 - `handshake_max_retries` does not count the time of the derivation.

@@ -24,6 +24,7 @@ from hivemind_bus_client import noise, protocol
 from hivemind_bus_client.client import HiveMessageBusClient
 from hivemind_bus_client.identity import NodeIdentity
 from hivemind_bus_client.message import HiveMessage, HiveMessageType
+from hivemind_bus_client.noise import NoiseHandshakeFailed
 from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 
 PING = {"ping_interval": 0.4, "ping_timeout": 0.3}
@@ -205,13 +206,145 @@ def test_a_closed_client_starts_no_handshake(start, driver_class, derivation):  
         threading.Thread(target=driver.loop.run_forever, daemon=True).start()
 
 
-def test_a_client_without_a_receive_thread_gets_its_handshake_at_once(derivation, tmp_path):
+@pytest.mark.parametrize("driver_class", [_Sync, _Async])
+def test_closed_connections_do_not_queue_derivations(start, driver_class, derivation):  # noqa: F811
+    """Each connection has another node_id, so no key serves the next one."""
+    master, driver = start(driver_class)
+    master.answering = True
+    accept = master.accept
+
+    def accept_with_a_new_node_id(send):
+        connection = accept(send)
+        connection.hello["node_id"] = f"node-{len(master.connections)}"
+        return connection
+
+    master.accept = accept_with_a_new_node_id
+    real = derivation.real
+
+    def three_seconds(password, node_id=None):
+        time.sleep(3)
+        return real(password, node_id=node_id)
+
+    derivation.real = three_seconds
+    jobs = []
+    for n in range(1, 7):
+        if n == 1 or driver_class is _Async:
+            driver.connect()
+        _wait(lambda: len(master.connections) == n, "the connection")
+        _wait(lambda: driver.client.protocol._key_job not in [None, *jobs], "the offer")
+        jobs.append(driver.client.protocol._key_job)
+        if n < 6 and driver_class is _Sync:
+            driver.client.retry = 0.1
+            threading.Thread(target=master.drop, daemon=True).start()
+    began = time.monotonic()
     derivation.ready.set()
+
+    _has_session(driver, master)
+    assert time.monotonic() - began < 15  # six keys take 18 s, two take 6 s
+    _assert_no_failed_handshake(master)
+    # the one that ran, and the one of the open connection
+    assert [node_id for _, node_id in noise._derived_psks] == ["node-1", "node-6"]
+    assert derivation.calls == 2
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["message", "failure"])
+def test_a_connection_that_closes_as_its_handshake_starts(start, derivation, monkeypatch, fails):  # noqa: F811
+    """The old handshake must not change the state of the next connection."""
+    master, driver = start(_Sync)
+    client = driver.client
+    client._EMIT_NOT_CONNECTED_GRACE = 0.1
+    derivation.ready.set()
+    real, starts = protocol.start_noise_handshake, []
+
+    def close_then_start(*args, **kwargs):
+        starts.append(1)
+        if len(starts) == 1:
+            client.retry = 0.1
+            threading.Thread(target=master.drop, daemon=True).start()
+            _wait(lambda: not client.connected_event.is_set(), "the close")
+            # a next connection in this time would be a defect
+            limit = time.monotonic() + 1.5
+            while time.monotonic() < limit and client.protocol.noise_handshake is None:
+                time.sleep(0.01)
+            if fails:
+                raise NoiseHandshakeFailed("no handshake")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(protocol, "start_noise_handshake", close_then_start)
+    driver.connect()
+    _wait(lambda: len(master.connections) == 2 and master.connections[1].wire, "message 1")
+    time.sleep(0.3)
+    assert client.protocol._noise_pattern == noise.NOISE_PATTERN_XX
+    master.answer()
+    _has_session(driver, master)
+    assert len(master.connections) == 2
+    _assert_no_failed_handshake(master)
+
+
+def test_an_http_client_can_close_as_message_1_goes_out(start, derivation, monkeypatch):  # noqa: F811
+    """The sender needs the lock of the session, which the closing thread holds."""
+    master, driver = start(_Http)
+    derivation.ready.set()
+    real, closers = HiveMindSlaveProtocol._emit, []
+
+    def emit(slave, message):
+        if not closers:
+            has_lock = threading.Event()
+
+            def close():
+                with driver.client._session_lock():
+                    has_lock.set()
+                    slave.connection_closed()
+            closers.append(threading.Thread(target=close, daemon=True))
+            closers[0].start()
+            has_lock.wait(0.5)
+        return real(slave, message)
+
+    monkeypatch.setattr(HiveMindSlaveProtocol, "_emit", emit)
+    driver.connect()
+    _wait(lambda: closers, "message 1")
+    closers[0].join(10)
+    assert not closers[0].is_alive(), "the two threads wait for each other"
+    master.answer()
+    _has_session(driver, master)
+
+
+def _slave_without_a_receive_thread(tmp_path):
     identity = NodeIdentity(identity_file=JsonStorage(str(tmp_path / "_identity.json")))
     client = SimpleNamespace(password=PASSWORD, key=KEY, sent=[], max_protocol_version=3)
     client.emit = client.sent.append
     slave = HiveMindSlaveProtocol(hm=client, identity=identity, site_id="s")
     slave.internal_protocol = SimpleNamespace(node_id=NODE_ID)
+    return slave, client
+
+
+def test_the_offer_of_a_closed_connection_starts_no_handshake(derivation, tmp_path):
+    """The retry of wait_for_handshake can hold it when the connection closes."""
+    derivation.ready.set()
+    slave, client = _slave_without_a_receive_thread(tmp_path)
+    offer = {"max_protocol_version": 3, "noise": {
+        "patterns": noise.NOISE_PATTERNS, "suites": noise.NOISE_SUITES}}
+    slave._server_handshake_payload = dict(offer)
+    slave._begin_noise_handshake(offer)
+    assert client.sent == []
+    slave._begin_noise_handshake(slave._server_handshake_payload)
+    assert [message.msg_type for message in client.sent] == ["shake"]
+
+
+def test_a_retry_after_the_close_starts_no_handshake(derivation, tmp_path):
+    """unbind() closes the connection for the protocol before the socket ends."""
+    derivation.ready.set()
+    slave, client = _slave_without_a_receive_thread(tmp_path)
+    slave._server_handshake_payload = {"max_protocol_version": 3, "noise": {
+        "patterns": noise.NOISE_PATTERNS, "suites": noise.NOISE_SUITES}}
+    slave.connection_closed()
+    slave.start_handshake()
+    assert client.sent == []
+
+
+def test_a_client_without_a_receive_thread_gets_its_handshake_at_once(derivation, tmp_path):
+    derivation.ready.set()
+    slave, client = _slave_without_a_receive_thread(tmp_path)
     slave.handle_handshake(HiveMessage(HiveMessageType.HANDSHAKE, {
         "max_protocol_version": 3, "noise": {
             "patterns": noise.NOISE_PATTERNS, "suites": noise.NOISE_SUITES}}))

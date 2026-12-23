@@ -695,15 +695,20 @@ def derived_psk(password: Union[str, bytes], node_id: str) -> Optional[bytes]:
     return _derived_psks.get((password, node_id))
 
 
-def derive_psk_once(password: Union[str, bytes], node_id: str) -> bytes:
+def derive_psk_once(password: Union[str, bytes], node_id: str,
+                    wanted: Callable[[], bool] = lambda: True) -> Optional[bytes]:
     """Derive the PSK for ``node_id`` and keep it in memory for this process.
+
+    ``wanted`` is read when the turn of this caller comes. When it is false,
+    this derives nothing and returns None. Without that, connections that
+    closed keep the current one waiting for keys that nothing uses.
 
     This can take minutes on a small board. Do not call it on the thread that
     reads the socket: a client that answers no ping loses its connection.
     """
     with _derive_lock:
         psk = derived_psk(password, node_id)
-        if psk is None:
+        if psk is None and wanted():
             psk = derive_psk(password, node_id=node_id)
             # an oversized node id is not worth keeping
             if _cacheable_node_id(node_id):

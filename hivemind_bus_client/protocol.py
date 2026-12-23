@@ -368,7 +368,7 @@ class HiveMindSlaveProtocol:
     _key_job: Optional[object] = field(default=None, repr=False)
     # Message 1 on its way to the socket of the async client
     _message_1: Optional[asyncio.Future] = field(default=None, repr=False)
-    # Held while message 1 goes out, so that no new connection opens before it
+    # Held while a handshake starts, so that its connection stays the current one
     connection_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
     # True while the handlers of bind() are on the client
     _handlers_on_client: bool = field(default=False, repr=False)
@@ -637,23 +637,23 @@ class HiveMindSlaveProtocol:
         is_stored = password == self.identity._password_on_disk()
 
         def finish(psk):
-            if self._key_job is not job:
-                LOG.info("the connection closed before its key was ready; the "
-                         "next connection uses the key")
-                return
-            if psk is None:
-                self._abort_noise("failed to derive the Noise key")
-                return
-            try:
-                if is_stored:
-                    save_cached_psk(*cache_entry, psk, self.hm.key)
-                else:
-                    forget_cached_psk(*cache_entry, self.hm.key)
-                self.start_noise_handshake(server_payload, psk, job)
-            finally:
-                with self.connection_lock:
-                    if self._key_job is job:  # an error: a retry starts again
-                        self._key_job = None
+            # The lock stays held: the connection cannot close, and the next
+            # one cannot open, between the check and the last write.
+            with self.connection_lock:
+                if self._key_job is not job:
+                    LOG.info("the connection closed before its key was ready")
+                    return
+                if psk is None:
+                    self._abort_noise("failed to derive the Noise key")
+                    return
+                try:
+                    if is_stored:
+                        save_cached_psk(*cache_entry, psk, self.hm.key)
+                    else:
+                        forget_cached_psk(*cache_entry, self.hm.key)
+                    self.start_noise_handshake(server_payload, psk)
+                finally:
+                    self._key_job = None  # after an error, a retry starts again
 
         psk = derived_psk(password, node_id)
         if psk is None and is_stored:
@@ -675,7 +675,8 @@ class HiveMindSlaveProtocol:
         def derive():
             psk = None
             try:
-                psk = derive_psk_once(password, node_id)
+                psk = derive_psk_once(password, node_id,
+                                      wanted=lambda: self._key_job is job)
             except Exception:
                 LOG.exception("failed to derive the Noise key")
             try:
@@ -692,8 +693,7 @@ class HiveMindSlaveProtocol:
                          name="hivemind-noise-key").start()
 
     def start_noise_handshake(self, server_payload: dict,
-                              psk: Optional[bytes] = None,
-                              job: Optional[object] = None):
+                              psk: Optional[bytes] = None):
         """Send Noise handshake message 1 (HIVEMIND-CRYPTO-1 §3.4.3 step 3).
 
         Selects one pattern and one suite from the server's advertised lists,
@@ -701,8 +701,7 @@ class HiveMindSlaveProtocol:
         bytes inside the regular HANDSHAKE envelope. The Noise payload carries
         this node's preference-ordered encodings and binarize capability.
 
-        Without ``psk`` this derives the key on the calling thread. ``job`` is
-        the derivation that made ``psk``.
+        Without ``psk`` this derives the key on the calling thread.
         """
         node_id = self.internal_protocol.node_id
         noise_params = server_payload.get("noise") or {}
@@ -738,15 +737,11 @@ class HiveMindSlaveProtocol:
             LOG.exception("failed to start Noise handshake")
             self._abort_noise("failed to initialize Noise handshake")
             return
-        with self.connection_lock:
-            if self._key_job is not job:
-                self._noise_pattern = None
-                return  # the connection closed, on the thread that reads it
-            self._key_job = None
-            self.noise_handshake = handshake
-            self._message_1 = self._emit(HiveMessage(HiveMessageType.HANDSHAKE, {
-                "noise": {"pattern": pattern, "suite": suite,
-                          "msg": msg1.hex()}}))
+        self.noise_handshake = handshake
+        self._key_job = None
+        self._message_1 = self._emit(HiveMessage(HiveMessageType.HANDSHAKE, {
+            "noise": {"pattern": pattern, "suite": suite,
+                      "msg": msg1.hex()}}))
 
     def receive_noise_handshake(self, payload: dict):
         """Consume the server's Noise handshake message (§3.4.3 step 4).
@@ -887,6 +882,7 @@ class HiveMindSlaveProtocol:
         """
         with self.connection_lock:
             self._key_job = None
+            self._server_handshake_payload = None
             if self._message_1 is not None:
                 self._message_1.cancel()  # no effect on a message that went out
                 self._message_1 = None
@@ -994,7 +990,9 @@ class HiveMindSlaveProtocol:
             return  # Noise session already established, nothing to start
         if self.noise_handshake is not None:
             return  # Noise handshake already in flight, keep waiting
-        if self._server_handshake_payload is None:
+        # read once: a close on another thread clears it
+        offer = self._server_handshake_payload
+        if offer is None:
             # The retry fired before the server's HANDSHAKE offer arrived.
             # Nothing is known about the peer yet, so a legacy frame here
             # would be a downgrade on no evidence, and a 5.x node refuses a
@@ -1004,13 +1002,13 @@ class HiveMindSlaveProtocol:
             LOG.debug("handshake retry before the server's offer arrived; "
                       "waiting rather than downgrading")
             return
-        if self._should_use_noise(self._server_handshake_payload):
-            self._begin_noise_handshake(self._server_handshake_payload)
+        if self._should_use_noise(offer):
+            self._begin_noise_handshake(offer)
             return
         # only the clients' wait_for_handshake retry reaches this line, and
         # only with a payload that shows a peer this client cannot speak v3
         # with
-        self._legacy_start_handshake(self._server_handshake_payload, retry=True)
+        self._legacy_start_handshake(offer, retry=True)
 
     def _refuse_legacy_handshake(self, reason: str):
         """Log ``reason`` and close the connection.
