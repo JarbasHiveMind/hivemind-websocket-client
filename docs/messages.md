@@ -52,9 +52,9 @@ bus {'utterance': 'hello'}
 
 ## The session of a satellite
 
-After the handshake, the client sends its session to the server in a `HELLO`. The session has the language, the location and the units from the OVOS configuration of the satellite (`mycroft.conf`).
+The pipeline is the ordered list of plugins that OVOS uses to find the skill for an utterance. A satellite uses the pipeline of the server, unless it has one of its own.
 
-The session has a `pipeline` only when `intents.pipeline` in that configuration is not the list that `ovos-config` ships:
+To give one satellite its own pipeline, add `intents.pipeline` to the OVOS configuration of that satellite (`~/.config/mycroft/mycroft.conf`), and restart the satellite. Keep the other settings in the file. To go back to the pipeline of the server, remove `pipeline` and restart the satellite.
 
 ```json
 {
@@ -64,7 +64,11 @@ The session has a `pipeline` only when `intents.pipeline` in that configuration 
 }
 ```
 
-Without a pipeline of its own, the satellite uses the pipeline of the server. The plugins of the pipeline run on the server, so name only plugins that the server has.
+- The list replaces the whole pipeline of the server for this satellite. Name each plugin that you need, in order.
+- The plugins run on the server, so name only plugins that the server has.
+- An empty list, or the same list that `ovos-config` ships, is the same as no list.
+
+The client reads the configuration when it connects. It sends the pipeline with the language, the location and the units of the satellite, in the `HELLO` message that follows the handshake. The server uses these values for each later message that does not have its own. A message that carries a full `Session` has its own pipeline.
 
 ## Message types
 
