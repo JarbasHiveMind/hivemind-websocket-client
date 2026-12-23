@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.6a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.6a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.5a1...1.3.6a1)
+
+**Merged pull requests:**
+
+- fix: accept only HELLO and HANDSHAKE before the session [\#371](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/371) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.5a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.5a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.4a1...1.3.5a1)
@@ -373,10 +381,6 @@
 ## [1.1.8a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.8a1) (2026-09-10)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.7a1...1.1.8a1)
-
-**Merged pull requests:**
-
-- fix\(http\): speak the protocol v3 Noise transport in both directions [\#242](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/242) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.1.7a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.7a1) (2026-09-10)
 
