@@ -1,8 +1,9 @@
-"""HTTP connect() again with the same protocol object, on a protocol 2 server."""
+"""HTTP connect() on a protocol 2 server that has traffic of an earlier connection."""
 import json
 from unittest.mock import MagicMock, patch
 from urllib.parse import urlparse
 
+import pytest
 from json_database import JsonStorage
 from ovos_utils.fakebus import FakeBus
 from poorman_handshake import PasswordHandShake
@@ -18,38 +19,66 @@ OFFER = {"msg_type": "shake", "payload": {
     "encodings": ["JSON-HEX"], "ciphers": ["AES-GCM"]}}
 
 
-def test_a_second_connect_answers_the_offer_after_an_unfinished_handshake(tmp_path):
+@pytest.fixture
+def client(tmp_path):
+    """A client whose frames the test delivers, with the envelopes that it sent."""
     identity = NodeIdentity(identity_file=JsonStorage(
         str(tmp_path / "_identity.json"), disable_lock=True))
     identity.private_key = str(tmp_path / "key.pem")
     identity.create_keys()
-    with patch.object(HiveMindHTTPClient, "start"):  # the test delivers the frames
+    with patch.object(HiveMindHTTPClient, "start"):
         client = HiveMindHTTPClient(key="k", password=PASSWORD, port=5679,
                                     host="http://127.0.0.1", identity=identity)
     client.wait_for_handshake = MagicMock()
-    protocol = HiveMindSlaveProtocol(client, identity=identity)
-    envelopes = []
+    client.envelopes = []
 
     def post(url, data=None, **_):
         if urlparse(url).path == "/send_message":
             frame = json.loads(data["message"])
             if "envelope" in frame.get("payload", {}):
-                envelopes.append(frame["payload"]["envelope"])
+                client.envelopes.append(frame["payload"]["envelope"])
         return MagicMock(ok=True, json=lambda: {"status": "ok"})
 
     with patch("hivemind_bus_client.http_client.requests.post", side_effect=post):
-        for attempt in (1, 2):
-            # the server does not answer the envelope of the first attempt
-            client.connect(FakeBus(), protocol=protocol)
-            client.on_message(json.dumps(HELLO))
-            client.on_message(json.dumps(OFFER))
-            assert len(envelopes) == attempt
+        yield client
 
-        server = PasswordHandShake(PASSWORD)
-        answer = server.generate_handshake()
-        server.receive_handshake(envelopes[-1])
-        client.on_message(json.dumps(
-            {"msg_type": "shake", "payload": {"envelope": answer}}))
 
+def _receive(client, *frames):
+    for frame in frames:
+        client.on_message(json.dumps(frame))
+
+
+def _envelope(server):
+    return {"msg_type": "shake", "payload": {"envelope": server.generate_handshake()}}
+
+
+def _assert_the_handshake_completes(client):
+    server = PasswordHandShake(PASSWORD)
+    answer = _envelope(server)
+    server.receive_handshake(client.envelopes[-1])
+    _receive(client, answer)
     assert client.handshake_event.is_set()
     assert client.crypto_key == server.secret
+
+
+def test_a_second_connect_answers_the_offer_after_an_unfinished_handshake(client):
+    protocol = HiveMindSlaveProtocol(client, identity=client.identity)
+    for attempt in (1, 2):
+        # the server does not answer the envelope of the first attempt
+        client.connect(FakeBus(), protocol=protocol)
+        _receive(client, HELLO, OFFER)
+        assert len(client.envelopes) == attempt
+    _assert_the_handshake_completes(client)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="hivemind-websocket-client#393")
+def test_an_envelope_for_an_earlier_client_does_not_end_the_connection(client):
+    client.connect(FakeBus())
+    # the queue of the server: the answer to the earlier client is first
+    _receive(client, _envelope(PasswordHandShake(PASSWORD)))
+    assert client.crypto_key is None
+    assert not client.handshake_event.is_set()
+    assert client.connected.is_set()
+    _receive(client, HELLO, OFFER)
+    _assert_the_handshake_completes(client)
