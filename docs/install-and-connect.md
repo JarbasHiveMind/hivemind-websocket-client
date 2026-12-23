@@ -203,6 +203,8 @@ Constructor arguments of `HiveMessageBusClient` (`hivemind_bus_client/client.py`
 
 `connect(bus=FakeBus(), protocol=None, site_id=None, handshake_max_retries=None)` retries the handshake forever when `handshake_max_retries` is `None`. Each retry waits 5 seconds. A refused access key raises `ConnectionRefusedError` at once, and the client does not reconnect.
 
+The client adds two handlers to the bus that you give to `connect()`. `close()` removes them, and `shutdown()` or `disconnect()` on the HTTP client does the same. Your own handlers stay. A second `connect()` on a sync client that runs raises `RuntimeError` and changes nothing.
+
 `AsyncHiveMessageBusClient` takes the same arguments except `websocket_connect_timeout`. It needs the `async` extra.
 
 `await client.emit()` of the async client differs from the sync `emit()` in two ways:

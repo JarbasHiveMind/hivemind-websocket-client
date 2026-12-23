@@ -334,7 +334,8 @@ class AsyncHiveMessageBusClient:
         # back would silently ignore `client.site_id = ...` set before connect.
         self._site_id = site_id or self._site_id or self.identity.site_id
 
-        same_protocol = protocol is not None and protocol is self.protocol
+        previous = self.protocol
+        same_protocol = protocol is not None and protocol is previous
         if protocol is None:
             LOG.debug("Initializing HiveMindSlaveProtocol")
             self.protocol = HiveMindSlaveProtocol(
@@ -348,6 +349,9 @@ class AsyncHiveMessageBusClient:
             self.protocol.identity = self.identity
             if self._site_id is not None:
                 self.protocol.site_id = self._site_id
+
+        if previous is not None and previous is not self.protocol:
+            previous.unbind()
 
         endpoint = self.config
         url = self.build_url(
@@ -450,6 +454,7 @@ class AsyncHiveMessageBusClient:
                 # protocol reused across connections must not carry the
                 # previous session's handshake state into the next one
                 self.protocol.reset_connection_state()
+                self.protocol.release_bus()
             await self._teardown_transport()
         self.emitter.emit("close")
 

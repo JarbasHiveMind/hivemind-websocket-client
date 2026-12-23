@@ -54,6 +54,7 @@ WORKER_JOIN_TIMEOUT = 5  # seconds to wait for the reconnect worker to stop in c
 # seconds a connection attempt may take to open (TCP, TLS and the websocket
 # upgrade) before it is abandoned and the reconnect loop tries again
 WEBSOCKET_CONNECT_TIMEOUT = 30.0
+_WORKER_RUNNING = "HiveMind websocket reconnect worker is already running"
 
 
 class BinaryDataCallbacks:
@@ -350,11 +351,17 @@ class HiveMessageBusClient(OVOSBusClient):
         # Fail closed before the handshake: the first Noise contact must pin
         # the server key, and an identity that refuses to persist cannot.
         self.identity._refuse_if_it_would_create_the_shared_file("pin a server key in")
+        with self._worker_lock:
+            if self._worker_token is not None:
+                # run_in_thread() below refuses this too, but only after the
+                # new protocol took the place of the one in use
+                raise RuntimeError(_WORKER_RUNNING)
         # The site this connection reports is the client's, not the identity's
         # — writing it back would rewrite the node's own site, and reading it
         # back would silently ignore `client.site_id = ...` set before connect.
         self._site_id = site_id or self._site_id or self.identity.site_id
 
+        previous = self.protocol
         if protocol is None:
             LOG.debug("Initializing HiveMindSlaveProtocol")
             self.protocol = HiveMindSlaveProtocol(self,
@@ -371,6 +378,8 @@ class HiveMessageBusClient(OVOSBusClient):
         # bind BEFORE opening the websocket so the server's initial cleartext
         # HELLO + HANDSHAKE parameter payloads are never missed — protocol v3
         # needs them for Noise prologue binding (HIVEMIND-CRYPTO-1 §3.4.3)
+        if previous is not None and previous is not self.protocol:
+            previous.unbind()
         self.protocol.bind(bus)
         self.run_in_thread()
         # None retries forever (legacy behaviour); pass a bound so a failed
@@ -679,6 +688,8 @@ class HiveMessageBusClient(OVOSBusClient):
             self._shutdown_websocket_socket(self.client, raw)
         finally:
             self._clear_connection_state()
+            if self.protocol is not None:
+                self.protocol.release_bus()
         if other_worker and thread.is_alive():
             LOG.warning("HiveMind reconnect worker did not exit within "
                         "%.1fs of close(); thread still alive", timeout)
@@ -799,9 +810,7 @@ class HiveMessageBusClient(OVOSBusClient):
         """Claim exclusive ownership of the reconnect lifecycle, or raise."""
         token = self._try_reserve_worker()
         if token is None:
-            raise RuntimeError(
-                "HiveMind websocket reconnect worker is already running"
-            )
+            raise RuntimeError(_WORKER_RUNNING)
         return token
 
     def _try_reserve_worker(self) -> Optional[object]:

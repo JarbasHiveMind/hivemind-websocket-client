@@ -234,9 +234,18 @@ class HiveMindSlaveInternalProtocol:
     bus: Optional[MessageBusClient] = None
     node_id: str = ""  # this is how ovos-core bus refers to this slave's master
 
+    _registered: bool = field(default=False, init=False, repr=False)
+
+    def unregister_bus_handlers(self):
+        if self._registered:
+            self._registered = False
+            self.bus.remove("hive.send.upstream", self.handle_send)
+            self.bus.remove("message", self.handle_outgoing_mycroft)
+
     def register_bus_handlers(self):
         self.bus.on("hive.send.upstream", self.handle_send) # meant for internal usage by agent protocol plugins
         self.bus.on("message", self.handle_outgoing_mycroft)  # catch all
+        self._registered = True
 
     # mycroft handlers  - from slave -> master
     def handle_send(self, message: Message):
@@ -326,6 +335,8 @@ class HiveMindSlaveProtocol:
     _legacy_handshake_started: bool = field(default=False, repr=False)
     _server_hello_payload: Optional[dict] = field(default=None, repr=False)
     _server_handshake_payload: Optional[dict] = field(default=None, repr=False)
+    # True while the handlers of bind() are on the client
+    _handlers_on_client: bool = field(default=False, repr=False)
 
     def bind_flood_cache(self, cache: FloodIdCache) -> None:
         """Share this node's PING flood dedup store with a co-located listener.
@@ -362,6 +373,7 @@ class HiveMindSlaveProtocol:
             bus.run_in_thread()
             bus.connected_event.wait()
         LOG.info("Initializing HiveMindSlaveInternalProtocol")
+        self.release_bus()
         self.internal_protocol = HiveMindSlaveInternalProtocol(bus=bus, hm_bus=self.hm)
         self.internal_protocol.register_bus_handlers()
         # connect() sets this already; a protocol bound by hand must be known
@@ -369,16 +381,35 @@ class HiveMindSlaveProtocol:
         if getattr(self.hm, "protocol", None) is None:
             self.hm.protocol = self
         LOG.info("registering protocol handlers")
-        self.hm.on(HiveMessageType.HELLO, self.handle_hello)
-        self.hm.on(HiveMessageType.BROADCAST, self.handle_broadcast)
-        self.hm.on(HiveMessageType.PROPAGATE, self.handle_propagate)
-        self.hm.on(HiveMessageType.INTERCOM, self.handle_intercom)
-        self.hm.on(HiveMessageType.ESCALATE, self.handle_illegal_msg)
-        self.hm.on(HiveMessageType.SHARED_BUS, self.handle_illegal_msg)
-        self.hm.on(HiveMessageType.QUERY, self.handle_query)
-        self.hm.on(HiveMessageType.CASCADE, self.handle_cascade)
-        self.hm.on(HiveMessageType.BUS, self.handle_bus)
-        self.hm.on(HiveMessageType.HANDSHAKE, self.handle_handshake)
+        if not self._handlers_on_client:
+            for msg_type, handler in self._client_handlers():
+                self.hm.on(msg_type, handler)
+            self._handlers_on_client = True
+
+    def _client_handlers(self):
+        return ((HiveMessageType.HELLO, self.handle_hello),
+                (HiveMessageType.BROADCAST, self.handle_broadcast),
+                (HiveMessageType.PROPAGATE, self.handle_propagate),
+                (HiveMessageType.INTERCOM, self.handle_intercom),
+                (HiveMessageType.ESCALATE, self.handle_illegal_msg),
+                (HiveMessageType.SHARED_BUS, self.handle_illegal_msg),
+                (HiveMessageType.QUERY, self.handle_query),
+                (HiveMessageType.CASCADE, self.handle_cascade),
+                (HiveMessageType.BUS, self.handle_bus),
+                (HiveMessageType.HANDSHAKE, self.handle_handshake))
+
+    def release_bus(self):
+        """Remove the handlers of this protocol from the application bus."""
+        if self.internal_protocol is not None:
+            self.internal_protocol.unregister_bus_handlers()
+
+    def unbind(self):
+        """Undo :meth:`bind`: another protocol takes over the client."""
+        self.release_bus()
+        if self._handlers_on_client:
+            for msg_type, handler in self._client_handlers():
+                self.hm.remove(msg_type, handler)
+            self._handlers_on_client = False
 
     def reset_connection_state(self):
         """Discard handshake state owned by the closed websocket.
