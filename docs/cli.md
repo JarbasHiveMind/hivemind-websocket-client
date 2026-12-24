@@ -79,7 +79,7 @@ PUBKEY: -----BEGIN PUBLIC KEY-----
 identity saved: /home/user/hm-demo/config/hivemind/docs-sat/_identity.json
 ```
 
-With `--app`, the write always goes to the application's own file, also when the application reads the shared file as a fallback. In that case, the command first copies the credentials, the pinned server keys and the Noise key of the shared file, so the application connects as before. The shared file does not change. With a new access key in `--key`, the command copies nothing.
+With `--app`, the write always goes to the application's own file, also when the application reads the shared file as a fallback. In that case, the command first copies the credentials, the pinned server keys and the Noise key of the shared file, so the application connects as before. The shared file does not change. With a new access key in `--key`, the command copies nothing. When a later `--key` changes the access key, the application gets its own Noise key in place of the shared one.
 
 hivemind-core accepts one Noise key for each access key, and an identity gets its Noise key at its first connection. When the shared identity did not connect yet, the command stops before it writes. Connect one time first, or give the application its own access key, with `--key`, `--password` and `--host`.
 

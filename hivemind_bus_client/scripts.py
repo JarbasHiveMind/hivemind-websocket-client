@@ -2,6 +2,7 @@ import json
 import shlex
 import time
 import uuid
+from os.path import dirname
 
 import click
 from ovos_bus_client import Message
@@ -90,11 +91,14 @@ def identity_set(key: str, password: str, host: str, port: int, siteid: str):
         check_password(password)
     _keep_shared_credentials(identity, key)
     check_password(password or identity.password)
-    if password and password != identity.password:
-        # every cached Noise PSK was derived from the old password
-        clear_cached_psks(identity.noise_key)
+    new_password = password and password != identity.password
     identity.password = password or identity.password
     identity.access_key = key or identity.access_key
+    if new_password:
+        # the cached Noise PSKs come from the old password. Beside a Noise key
+        # in another folder, the cache has the PSKs of other identities too
+        own = dirname(identity.noise_key) == dirname(identity.IDENTITY_FILE.path)
+        clear_cached_psks(identity.noise_key, None if own else identity.access_key)
     identity.site_id = siteid or identity.site_id
     identity.default_port = port or identity.default_port or 5678
     # a fresh identity has no master yet: with no --host there is nothing

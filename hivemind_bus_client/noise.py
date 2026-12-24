@@ -557,8 +557,11 @@ def forget_cached_psk(key_path: Optional[str], node_id: str,
         LOG.debug("could not update the Noise PSK cache at %s", path)
 
 
-def clear_cached_psks(key_path: Optional[str]) -> None:
+def clear_cached_psks(key_path: Optional[str], scope: Optional[str] = None) -> None:
     """Drop every stored key for the identity at ``key_path``.
+
+    With ``scope``, an access key, only the entries of that access key go.
+    A refused file goes as a whole: no key in it is ever used.
 
     For a deliberate local password change: every entry was derived from the
     old password, so without this the next connection to each hub fails once
@@ -568,6 +571,14 @@ def clear_cached_psks(key_path: Optional[str]) -> None:
     if not path:
         return
     try:
+        cache = _read_psk_cache(path) if scope else None
+        if cache is not None:
+            prefix = _cache_entry("", scope)
+            kept = {entry: psk for entry, psk in cache.items()
+                    if not entry.startswith(prefix)}
+            if kept != cache:
+                _write_private_json(path, kept)
+            return
         os.unlink(path)
     except FileNotFoundError:
         pass

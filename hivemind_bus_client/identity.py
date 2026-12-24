@@ -1,9 +1,12 @@
+import filecmp
+import glob
+import hashlib
 import json
 import os
 import re
 from copy import deepcopy
 from os.path import (basename, commonpath, dirname, isabs, isdir, isfile, join,
-                     normpath, pardir, relpath)
+                     normpath, realpath, relpath)
 from poorman_handshake.asymmetric.utils import export_RSA_key, create_RSA_key
 from json_database import JsonConfigXDG, JsonStorage
 from ovos_utils.log import LOG
@@ -17,6 +20,16 @@ _APP_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
 _RSA_KEY_NAME = "HiveMindComs.pem"
+
+
+def _same_key_file(first: str, second: str) -> bool:
+    """True for one file, and for a file and its copy."""
+    if realpath(first) == realpath(second):
+        return True
+    try:
+        return filecmp.cmp(first, second, shallow=False)
+    except OSError:  # no key yet, or the file of another user
+        return False
 
 
 class NodeIdentity:
@@ -42,6 +55,9 @@ class NodeIdentity:
 
     #: True from the move to an own file until its first save
     _announce_own_file = False
+
+    #: The access key that had a shared Noise key, and the path of that key
+    _left_noise_key = (None, None)
 
     def __init__(self, identity_file: Optional[str] = None,
                  app_name: Optional[str] = None,
@@ -273,10 +289,8 @@ class NodeIdentity:
     @access_key.setter
     def access_key(self, val: str):
         """Set the access key for the node."""
-        noise_key = self.IDENTITY_FILE.get("noise_key") or ""
-        if val != self.access_key and noise_key.startswith(pardir):
-            # that Noise key belongs to the access key of the shared identity
-            self.IDENTITY_FILE.pop("noise_key")
+        if val and val != self.access_key:
+            self._choose_noise_key(val)
         self.IDENTITY_FILE["access_key"] = val
 
     @property
@@ -539,6 +553,44 @@ class NodeIdentity:
             self._announce_own_file = True
         self.IDENTITY_FILE = own.IDENTITY_FILE
         self.uses_shared_fallback = False
+
+    def _choose_noise_key(self, access_key: str) -> None:
+        """Give an application its own Noise key for a new ``access_key``.
+
+        HIVEMIND-CRYPTO-1 §2: two nodes must not present one static key. A
+        Noise key that no other identity has stays as it is.
+        """
+        if not self.app_name or self.uses_shared_fallback:
+            return
+        left, noise_key = self._left_noise_key
+        if noise_key and access_key == left:
+            # the server knows that access key with that Noise key
+            self.noise_key = self._portable(noise_key)
+            return
+        noise_key = self.noise_key
+        sharing = [other for other in self._other_identities()
+                   if _same_key_file(noise_key, other.noise_key)]
+        if not sharing or access_key in [other.access_key for other in sharing]:
+            return
+        self._left_noise_key = self.access_key, noise_key
+        # not the default name: a copy of the shared key can have that name
+        digest = hashlib.sha256(access_key.encode("utf-8")).hexdigest()[:16]
+        self.noise_key = f"{self.name}_{digest}_noise.key"
+
+    def _other_identities(self) -> List["NodeIdentity"]:
+        """The shared identity and those of the other applications."""
+        own = self.IDENTITY_FILE.path
+        folder = dirname(dirname(own))
+        others = []
+        for path in [join(folder, "_identity.json"),
+                     *glob.glob(join(glob.escape(folder), "*", "_identity.json"))]:
+            if path == own or not isfile(path):
+                continue
+            try:
+                others.append(NodeIdentity(identity_file=JsonStorage(path)))
+            except (IdentityFileCorrupted, OSError):
+                LOG.warning(f"cannot compare the Noise key with that of {path}")
+        return others
 
     def _portable(self, key_path: str) -> str:
         """``key_path`` from the folder of this identity, if it is near it.
