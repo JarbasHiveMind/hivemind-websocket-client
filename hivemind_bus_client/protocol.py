@@ -7,6 +7,7 @@ import random
 
 import threading
 import time
+from functools import partial
 from dataclasses import dataclass, field
 from typing import Callable, ClassVar, Dict, List, Optional
 
@@ -307,12 +308,14 @@ class HiveMindSlaveInternalProtocol:
                           "the event loop of the client does not run")
                 return
             asyncio.run_coroutine_threadsafe(
-                result, loop).add_done_callback(self._log_send_error)
+                result, loop).add_done_callback(
+                    partial(self._log_send_error, message.msg_type))
 
     @staticmethod
-    def _log_send_error(future):
+    def _log_send_error(msg_type, future):
         if not future.cancelled() and future.exception() is not None:
-            LOG.error(f"could not send to HiveMind: {future.exception()!r}")
+            LOG.error(f"could not send {msg_type} to HiveMind: "
+                      f"{future.exception()!r}")
 
     # mycroft handlers  - from slave -> master
     def handle_send(self, message: Message):
@@ -575,13 +578,13 @@ class HiveMindSlaveProtocol:
         # Only ever sent from client to server. HIVEMIND-MSG-1 §3: a node
         # forwards or ignores a payload it does not understand and never
         # rejects the connection over it, so this is logged and dropped.
-        LOG.warning(f"illegal message {message}")
+        LOG.warning(f"illegal message: {message.msg_type}")
 
     def handle_hello(self, message: HiveMessage):
         # this check is because other nodes in the hive
         # may also send HELLO with their pubkey
         # only want this on the first connection
-        LOG.info(f"HELLO: {message.payload}")
+        LOG.info("HELLO received")
         assert message.msg_type == HiveMessageType.HELLO
         if not self.node_id:
             self.mpubkey = message.payload.get("pubkey")
@@ -1482,7 +1485,7 @@ class HiveMindSlaveProtocol:
         Args:
             message: The BROADCAST HiveMessage.
         """
-        LOG.info(f"BROADCAST: {message.payload}")
+        LOG.info(f"BROADCAST: {getattr(message.payload, 'msg_type', None)}")
         if message.msg_type != HiveMessageType.BROADCAST:
             LOG.error(f"not a BROADCAST message, dropping: {message.msg_type}")
             return
@@ -1513,7 +1516,7 @@ class HiveMindSlaveProtocol:
         Args:
             message: The PROPAGATE HiveMessage.
         """
-        LOG.info(f"PROPAGATE: {message.payload}")
+        LOG.info(f"PROPAGATE: {getattr(message.payload, 'msg_type', None)}")
         if message.msg_type != HiveMessageType.PROPAGATE:
             LOG.error(f"not a PROPAGATE message, dropping: {message.msg_type}")
             return
@@ -1640,7 +1643,7 @@ class HiveMindSlaveProtocol:
         Args:
             message: The QUERY HiveMessage.
         """
-        LOG.info(f"QUERY: {message.payload}")
+        LOG.info(f"QUERY: {getattr(message.payload, 'msg_type', None)}")
         assert message.msg_type == HiveMessageType.QUERY
         query_id = (message.metadata or {}).get("query_id", "")
         if self._is_stream_end(message):
@@ -1691,7 +1694,7 @@ class HiveMindSlaveProtocol:
         Args:
             message: The CASCADE HiveMessage.
         """
-        LOG.info(f"CASCADE: {message.payload}")
+        LOG.info(f"CASCADE: {getattr(message.payload, 'msg_type', None)}")
         assert message.msg_type == HiveMessageType.CASCADE
         if not (message.metadata or {}).get("is_response"):
             LOG.debug("ignoring a CASCADE request")
@@ -1744,7 +1747,7 @@ class HiveMindSlaveProtocol:
         Args:
             message: The INTERCOM HiveMessage.
         """
-        LOG.info(f"INTERCOM: {message.payload}")
+        LOG.info("INTERCOM received")
         assert message.msg_type == HiveMessageType.INTERCOM
         # NOT "assert message.payload.msg_type == BUS" here. The payload of an
         # encrypted INTERCOM is the encryption envelope — a plain dict with no

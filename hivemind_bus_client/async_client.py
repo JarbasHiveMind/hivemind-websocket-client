@@ -74,12 +74,10 @@ class BinaryDataCallbacks:
 
     def handle_receive_tts(self, bin_data: bytes, utterance: str,
                            lang: str, file_name: str):
-        LOG.warning(f"Ignoring received binary TTS audio: {utterance} "
-                    f"with {len(bin_data)} bytes")
+        LOG.warning(f"Ignoring received binary TTS audio: {len(bin_data)} bytes")
 
     def handle_receive_file(self, bin_data: bytes, file_name: str):
-        LOG.warning(f"Ignoring received binary file: {file_name} "
-                    f"with {len(bin_data)} bytes")
+        LOG.warning(f"Ignoring received binary file: {len(bin_data)} bytes")
 
 
 class AsyncHiveMessageWaiter:
@@ -816,7 +814,7 @@ class AsyncHiveMessageBusClient:
             except asyncio.TimeoutError:
                 raise RuntimeError(
                     f"Can not send messages before opening the websocket "
-                    f"connection. Failed to emit: {message.serialize()}")
+                    f"connection. Failed to emit: {message.msg_type}")
 
         if message.msg_type not in (HiveMessageType.HANDSHAKE, HiveMessageType.HELLO):
             if not self.handshake_event.is_set():
