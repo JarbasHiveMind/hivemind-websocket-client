@@ -19,7 +19,6 @@ the ``poorman_handshake.noise`` primitive:
 Protocol version 2 and below are untouched: this module is only entered when
 both peers negotiate version 3.
 """
-import functools
 import hashlib
 import json
 import logging
@@ -576,15 +575,6 @@ def clear_cached_psks(key_path: Optional[str]) -> None:
         LOG.debug("could not clear the Noise PSK cache at %s", path)
 
 
-@functools.lru_cache(maxsize=_MAX_CACHE_ENTRIES)
-def _derive_psk_once(password: Union[str, bytes], node_id: str) -> bytes:
-    """``derive_psk``, run once per password and server in this process.
-
-    The password is part of the key, so an entry is never stale.
-    """
-    return derive_psk(password, node_id=node_id)
-
-
 def start_noise_handshake(initiator: bool,
                           pattern: str,
                           suite: str,
@@ -675,9 +665,7 @@ def start_noise_handshake(initiator: bool,
             # older client stored for this server and access key, and derive
             # in memory only
             forget_cached_psk(key_path, node_id, cache_scope)
-            # an oversized node id is not worth keeping in memory either
-            derive = _derive_psk_once if _cacheable_node_id(node_id) else derive_psk
-            psk = derive(password, node_id=node_id)
+            psk = derive_psk_once(password, node_id)
 
     try:
         return NoiseHandShake(
@@ -694,3 +682,37 @@ def start_noise_handshake(initiator: bool,
         raise NoiseHandshakeFailed(f"failed to initialize {name}: {e}") from e
 
 
+#: The keys that this process derived, oldest first, by password and node id.
+#: The password is part of the name, so a stored key is never stale.
+_derived_psks: Dict[Tuple[Union[str, bytes], str], bytes] = {}
+#: One derivation at a time: each one takes 64 MiB, and a second caller for
+#: the same key waits for the first one and does not derive.
+_derive_lock = threading.Lock()
+
+
+def derived_psk(password: Union[str, bytes], node_id: str) -> Optional[bytes]:
+    """The PSK for ``node_id`` when this process derived it, else None."""
+    return _derived_psks.get((password, node_id))
+
+
+def derive_psk_once(password: Union[str, bytes], node_id: str,
+                    wanted: Callable[[], bool] = lambda: True) -> Optional[bytes]:
+    """Derive the PSK for ``node_id`` and keep it in memory for this process.
+
+    ``wanted`` is read when the turn of this caller comes. When it is false,
+    this derives nothing and returns None. Without that, connections that
+    closed keep the current one waiting for keys that nothing uses.
+
+    This can take minutes on a small board. Do not call it on the thread that
+    reads the socket: a client that answers no ping loses its connection.
+    """
+    with _derive_lock:
+        psk = derived_psk(password, node_id)
+        if psk is None and wanted():
+            psk = derive_psk(password, node_id=node_id)
+            # an oversized node id is not worth keeping
+            if _cacheable_node_id(node_id):
+                while len(_derived_psks) >= _MAX_CACHE_ENTRIES:
+                    del _derived_psks[next(iter(_derived_psks))]
+                _derived_psks[(password, node_id)] = psk
+    return psk
