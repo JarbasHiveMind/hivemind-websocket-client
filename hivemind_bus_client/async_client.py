@@ -468,6 +468,10 @@ class AsyncHiveMessageBusClient:
             await self._teardown_transport()
         self.emitter.emit("close")
 
+    def on_receive_thread(self) -> bool:
+        """True: the event loop that sends also reads the socket."""
+        return True
+
     async def wait_for_handshake(self, timeout: float = 5.0, max_retries: Optional[int] = None):
         """Wait until the HiveMind handshake state machine reports success.
 
@@ -498,6 +502,8 @@ class AsyncHiveMessageBusClient:
                 )
             if self.handshake_event.is_set():
                 return
+            if self.protocol is not None and self.protocol.deriving_key:
+                continue  # a slow device is not a server without an answer
             if max_retries is not None and attempts >= max_retries:
                 raise RuntimeError("timed out waiting for handshake")
             attempts += 1
@@ -596,6 +602,9 @@ class AsyncHiveMessageBusClient:
             self.crypto_key = None
             self.noise_transport = None
             self.connected_event.clear()
+        finally:
+            if self.protocol is not None:
+                self.protocol.connection_closed()
 
     def on_message(self, message):
         """Decode + dispatch a single WS frame. Mirrors the sync client."""
@@ -813,15 +822,20 @@ class AsyncHiveMessageBusClient:
                     f"Can not send messages before opening the websocket "
                     f"connection. Failed to emit: {message.serialize()}")
 
-        if (message.msg_type not in (HiveMessageType.HANDSHAKE, HiveMessageType.HELLO)
-                and not self.handshake_event.is_set()):
-            try:
-                await asyncio.wait_for(self.handshake_event.wait(),
-                                       timeout=self._EMIT_HANDSHAKE_TIMEOUT)
-            except asyncio.TimeoutError:
-                raise HandshakeNotComplete(
-                    f"{message.msg_type} message not sent: the HiveMind "
-                    "handshake is not complete") from None
+        if message.msg_type not in (HiveMessageType.HANDSHAKE, HiveMessageType.HELLO):
+            if not self.handshake_event.is_set():
+                try:
+                    await asyncio.wait_for(self.handshake_event.wait(),
+                                           timeout=self._EMIT_HANDSHAKE_TIMEOUT)
+                except asyncio.TimeoutError:
+                    raise HandshakeNotComplete(
+                        f"{message.msg_type} message not sent: the HiveMind "
+                        "handshake is not complete") from None
+            # The last handshake frames are tasks. An emit() that the loop
+            # started before them would send its message first.
+            hello = self.protocol._hello if self.protocol is not None else None
+            if hello is not None and not hello.done():
+                await asyncio.wait({hello})
 
         try:
             # Auto-inject routing context for BUS messages

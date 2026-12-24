@@ -86,6 +86,9 @@ def identity_set(key: str, password: str, host: str, port: int, siteid: str):
     if not key and not password and not siteid and not host and not port:
         raise ValueError("please set at least one of key/password/siteid/host/port")
     identity = _node_identity(shared_fallback=False)
+    if password:
+        check_password(password)
+    _keep_shared_credentials(identity, key)
     check_password(password or identity.password)
     if password and password != identity.password:
         # every cached Noise PSK was derived from the old password
@@ -418,11 +421,33 @@ def forget_server(host: str, port: int, pinned_key: str):
             print(f"  --pinned-key {pinned}  (node_id: {node_id!r})")
 
 
+def _keep_shared_credentials(identity: NodeIdentity, key: str = "") -> None:
+    """Copy the shared credentials to an application that reads them.
+
+    The first write gives the application its own file, and from then on it
+    reads only that file. With another access ``key`` it keeps nothing.
+    """
+    current = _node_identity()
+    if not current.uses_shared_fallback or key not in ("", current.access_key):
+        return
+    try:
+        identity._copy_from(current)
+    except FileNotFoundError:
+        # each identity would make its own Noise key, and the server accepts
+        # only the first one that uses the access key
+        raise click.ClickException(
+            f"{current.app_name} uses the access key of the shared "
+            f"{current.IDENTITY_FILE.path}, which has no Noise key yet. Connect "
+            f"one time first, or give {current.app_name} a new access key with "
+            f"'hivemind-client --app {current.app_name} set-identity --key'.") from None
+
+
 @hmclient_cmds.command(help="recreate the private RSA key for inter-node communication", name="reset-pgp")
 def reset_keys():
     # new keys for the named application go into its own file, never into
     # the shared one that every other application still reads
     identity = _node_identity(shared_fallback=False)
+    _keep_shared_credentials(identity)
     identity.create_keys()
     print("PUBKEY:", identity.public_key)
     identity.save()

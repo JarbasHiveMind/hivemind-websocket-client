@@ -371,7 +371,7 @@ class NodeIdentity:
         """Get the trusted keys mapping (alias → public key).
 
         Trusted keys are used to verify the identity of peers in
-        PROPAGATE, CASCADE, and INTERCOM message handling.  Only
+        PROPAGATE and INTERCOM message handling.  Only
         messages from peers whose public key is in this mapping will
         be accepted for bus injection.
 
@@ -483,6 +483,29 @@ class NodeIdentity:
         Reload the node identity from the identity file.
         """
         self.IDENTITY_FILE.reload()
+
+    def _copy_from(self, other: "NodeIdentity") -> None:
+        """Take over all that ``other`` needs to connect, but not its RSA pair.
+
+        That includes the Noise key: a server accepts one Noise key for each
+        access key. The caller saves the identity file.
+
+        Raises:
+            FileNotFoundError: ``other`` has an access key and no Noise key.
+        """
+        noise_key, content = other.noise_key, None
+        if isfile(noise_key) or other.access_key:
+            with open(noise_key, "rb") as source:
+                content = source.read()
+        self.IDENTITY_FILE.update({
+            field: value for field, value in other.IDENTITY_FILE.items()
+            if field not in ("public_key", "secret_key")})
+        if content is not None and noise_key != self.noise_key:
+            os.makedirs(dirname(self.noise_key), exist_ok=True)
+            with os.fdopen(os.open(
+                    self.noise_key, os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+                    0o600), "wb") as copy:
+                copy.write(content)
 
     def create_keys(self) -> None:
         """
