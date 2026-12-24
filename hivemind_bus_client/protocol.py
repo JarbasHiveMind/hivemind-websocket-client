@@ -734,7 +734,8 @@ class HiveMindSlaveProtocol:
                         save_cached_psk(*cache_entry, psk, self.hm.key)
                     else:
                         forget_cached_psk(*cache_entry, self.hm.key)
-                    self.start_noise_handshake(server_payload, psk, from_cache)
+                    self.start_noise_handshake(server_payload, psk, from_cache,
+                                               _job=job)
             return False
 
         psk = derived_psk(password, node_id)
@@ -781,7 +782,8 @@ class HiveMindSlaveProtocol:
 
     def start_noise_handshake(self, server_payload: dict,
                               psk: Optional[bytes] = None,
-                              psk_from_cache: bool = False):
+                              psk_from_cache: bool = False,
+                              _job: Optional[object] = None):
         """Send Noise handshake message 1 (HIVEMIND-CRYPTO-1 §3.4.3 step 3).
 
         Selects one pattern and one suite from the server's advertised lists,
@@ -791,12 +793,12 @@ class HiveMindSlaveProtocol:
 
         Without ``psk`` this derives the key on the calling thread.
         ``psk_from_cache`` says that ``psk`` was on disk, where it can be the
-        key of an earlier password.
+        key of an earlier password. A call while another start runs, or after
+        it, does nothing. ``_job`` marks the last step of a start.
         """
-        job = self._key_job
-        if job is None:  # a direct call, not a step of a start
-            self._take_key_job(lambda _: self.start_noise_handshake(
-                server_payload, psk, psk_from_cache))
+        if _job is None:
+            self._take_key_job(lambda job: self.start_noise_handshake(
+                server_payload, psk, psk_from_cache, _job=job))
             return
         node_id = self.internal_protocol.node_id
         noise_params = server_payload.get("noise") or {}
@@ -833,7 +835,7 @@ class HiveMindSlaveProtocol:
                 persist_psk=persist_psk)
             # Before message 1: when a bad pinned key makes that message fail,
             # this state is what selects XXpsk2 on the next connection.
-            if self._key_job is not job:
+            if self._key_job is not _job:
                 LOG.debug("the connection closed while its Noise handshake "
                           "was starting")
                 return

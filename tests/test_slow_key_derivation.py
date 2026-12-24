@@ -518,6 +518,56 @@ def test_a_direct_start_needs_no_key_job(derivation, tmp_path):
     assert not slave.deriving_key
 
 
+@pytest.mark.parametrize("first", ["start_noise_handshake", "start_handshake"])
+def test_a_direct_start_during_another_start_sends_nothing(
+        derivation, tmp_path, monkeypatch, first):
+    derivation.ready.set()
+    make, made, both = protocol.start_noise_handshake, [], threading.Event()
+
+    def make_and_wait(**kwargs):
+        """Hold a start before it sends, until a second one is as far."""
+        handshake = make(**kwargs)
+        made.append(handshake)
+        if len(made) > 1:
+            both.set()
+        both.wait(2)
+        return handshake
+
+    monkeypatch.setattr(protocol, "start_noise_handshake", make_and_wait)
+    slave, client = _slave_without_a_receive_thread(tmp_path)
+    offer = slave._server_handshake_payload = {"max_protocol_version": 3, "noise": {
+        "patterns": noise.NOISE_PATTERNS, "suites": noise.NOISE_SUITES}}
+    begin = getattr(slave, first)
+    starts = [threading.Thread(target=begin, daemon=True,
+                               args=() if first == "start_handshake" else (offer,)),
+              threading.Thread(target=slave.start_noise_handshake, daemon=True,
+                               args=(offer,))]
+    starts[0].start()
+    _wait(lambda: made, "the first start")
+    starts[1].start()
+    for thread in starts:
+        thread.join(LIMIT)
+        assert not thread.is_alive()
+    assert [message.msg_type for message in client.sent] == ["shake"]
+    assert not slave.deriving_key
+
+
+def test_a_direct_start_while_the_key_thread_derives_sends_nothing(start, derivation):  # noqa: F811
+    master, driver = start(_Sync)
+    master.answering = True
+    driver.connect()
+    _wait(lambda: derivation.calls, "the derivation")
+    slave = driver.client.protocol
+    direct = threading.Thread(target=slave.start_noise_handshake, daemon=True,
+                              args=(slave._server_handshake_payload,))
+    direct.start()
+    direct.join(1)
+    derivation.ready.set()
+    direct.join(LIMIT)
+    _has_session(driver, master)
+    _assert_no_failed_handshake(master)
+
+
 def test_a_stale_key_on_disk_is_not_a_wrong_password(start, derivation):  # noqa: F811
     master, driver = start(_Sync)
     master.answering = True
