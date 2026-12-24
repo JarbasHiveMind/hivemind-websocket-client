@@ -44,11 +44,72 @@ bus {'utterance': 'hello'}
 
 ## Steps
 
-1. Send an OVOS message to the server with `client.emit_mycroft(Message(...))`. The client wraps it in a `BUS` envelope and adds the session and the site to its context.
+1. Send an OVOS message to the server with `client.emit(Message(...))`. The client wraps it in a `BUS` envelope and adds the session and the site to its context. See [Session state](#session-state).
 2. To route a message through the hive, wrap a `BUS` envelope in a routing type: `HiveMessage(HiveMessageType.ESCALATE, HiveMessage(HiveMessageType.BUS, message))`. Send it with `client.emit(...)`.
 3. Set `target_site_id` on the outer envelope of a `BROADCAST`, `PROPAGATE` or `ESCALATE`. A node delivers the inner `BUS` message to its bus only when its site matches `target_site_id`. When it is not set, no node delivers it.
 4. Listen with `client.on(HiveMessageType.X, handler)` for envelopes, or `client.on_mycroft("speak", handler)` for OVOS messages inside `BUS`.
-5. Wait for one answer with `wait_for_message`, `wait_for_payload`, `wait_for_mycroft`, `wait_for_response` or `wait_for_payload_response`. Each takes a `timeout` in seconds (default 3) and returns `None` when it runs out.
+5. Wait for one answer with `wait_for_message`, `wait_for_payload`, `wait_for_mycroft`, `wait_for_response` or `wait_for_payload_response`. Each takes a `timeout` in seconds (default 3) and returns `None` when it runs out. `HiveMindHTTPClient` does not have these methods: use `on_mycroft`.
+
+## Session state
+
+A session is one conversation with the server, and its name is the `session_id`. The assistant does not store the state of this conversation. `HiveMessageBusClient`, `AsyncHiveMessageBusClient` and `HiveMindHTTPClient` store it for you:
+
+1. Each `BUS` message from the server with the `session_id` of this client replaces the stored state. A field that is not in the message is forgotten.
+2. A `BUS` message that you send with no session, or with an empty one, gets the stored state.
+
+A message that you wrap in a routing type, for example `ESCALATE`, gets no session from the client. Set the session of the inner message yourself.
+
+Wait for the answer before you send the next message. If you do not, the next message has the older state. Make a new `Message` for each send. The client can write the session into your object, so an old object sends its old state again.
+
+| Field | What the assistant loses without it |
+| :--- | :--- |
+| `persona_id` | The persona that the user summoned. The next question goes to the usual skills |
+| `response_mode` | The skill that asked a question. It does not get the answer of the user |
+| `active_handlers`, `converse_handlers` | The skills that the user talked to last |
+| `intent_context` | The words that a follow-up question refers to |
+
+The state stays when the connection returns, but it is in memory only: a restart of your program loses it. `response_mode` has a time limit (`expires_at`, in seconds since 1970), and the client does not send it after that time.
+
+To start a new conversation, set `client.session_id` to a new string. The client then does not send the state of the old conversation, and it stores the state of one conversation only.
+
+To change the site, set `client.site_id`. The conversation continues, and the next message has the new site. The client still compares `target_site_id` with the site of the last `connect()`.
+
+When you set a session yourself, the client does not add the stored state to it. It adds only a missing `session_id` or `site_id`. A program with more than one conversation, for example a chat bridge with one session for each chat room, must store the state of each one:
+
+```python
+import time
+
+from hivemind_bus_client.message import HiveMessageType
+from ovos_bus_client.message import Message
+
+STATE = ("active_handlers", "converse_handlers", "response_mode", "intent_context", "persona_id")
+rooms = {}  # session_id -> state
+
+
+def keep(message):
+    session = message.payload.context.get("session") or {}
+    if session.get("session_id") in rooms:
+        rooms[session["session_id"]] = {k: session[k] for k in STATE if k in session}
+
+
+def say(client, room, text):
+    room = str(room)  # a session_id is a string
+    state = rooms.setdefault(room, {})
+    mode = state.get("response_mode")
+    if mode and mode["expires_at"] <= time.time():
+        del state["response_mode"]
+    client.emit(Message("recognizer_loop:utterance", {"utterances": [text]},
+                        {"session": {**state, "session_id": room}}))
+
+
+client.on(HiveMessageType.BUS, keep)
+```
+
+With `AsyncHiveMessageBusClient`, make `say` an `async def` function and write `await client.emit(...)`. Do not change `keep`: a handler must be a normal function.
+
+Send back only these fields. The returned session also has the limits that the server set, for example `blacklisted_skills`. If you send them back, a limit stays after the operator removes it.
+
+An answer has the `session_id` of its room. In a handler of `client.on_mycroft("speak", handler)`, read `message.context["session"]["session_id"]`. Do not use the `wait_for_...` methods with more than one room, because they return the first answer from any room.
 
 ## Message types
 

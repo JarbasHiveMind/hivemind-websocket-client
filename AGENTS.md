@@ -11,6 +11,7 @@
 | `hivemind_bus_client/client.py` | `HiveMessageBusClient`, the sync WebSocket client |
 | `hivemind_bus_client/async_client.py` | `AsyncHiveMessageBusClient` (needs the `async` extra) |
 | `hivemind_bus_client/http_client.py` | `HiveMindHTTPClient` |
+| `hivemind_bus_client/returned_session.py` | `ReturnedSession`: the session state that the three clients keep and send back |
 | `hivemind_bus_client/protocol.py` | `HiveMindSlaveProtocol`: handshake, routing handlers, key pinning |
 | `hivemind_bus_client/noise.py` | Noise XXpsk2/KKpsk0, transport framing, PSK cache |
 | `hivemind_bus_client/message.py` | `HiveMessage`, `HiveMessageType`, payload rules |
