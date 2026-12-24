@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.26a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.26a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.25a1...1.3.26a1)
+
+**Merged pull requests:**
+
+- fix: hivemind-client works on a new machine and ends with clear errors [\#419](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/419) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.25a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.25a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.24a1...1.3.25a1)
@@ -374,10 +382,6 @@
 ## [1.2.10a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.10a1) (2026-09-26)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.9a1...1.2.10a1)
-
-**Merged pull requests:**
-
-- fix: refuse a Layer-1 Message as a routing payload \(MSG-1 §4\) [\#305](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/305) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.9a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.9a1) (2026-09-26)
 
