@@ -39,7 +39,7 @@ async def test_a_send_that_fails_logs_the_type_and_not_the_message():
             await asyncio.sleep(0.02)
 
     line = str(error.call_args)
-    assert str(HiveMessageType.BUS) in line
+    assert "bus" in line.lower()  # an enum prints differently per Python
     assert TEXT not in line
 
 
