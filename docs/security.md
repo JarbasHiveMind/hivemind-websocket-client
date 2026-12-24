@@ -145,7 +145,7 @@ There are two possible causes:
 - Another machine answers at the address of the server. Do not remove the pin. Find out which machine has that address, for example in the device list of your router.
 - The server has an older hivemind-core, for example 4.0.0, which has no protocol 3. Upgrade it with `uv pip install -U --prerelease=allow hivemind-core`. Without `--prerelease=allow`, the command can select 4.0.0. If you must keep the older release, stop every client that uses the identity and run the whole command in the error, with its `--host` and `--port` when it has them. Then start the clients again. They check only the password of the server, not its key, and they pin no key. After a later upgrade of the server, they trust the first key that they see.
 
-The client also stops when its own settings prevent the Noise handshake. The error then tells you to set a password and to keep `max_protocol_version` at 3.
+The client also stops when its own settings prevent the Noise handshake. The error then contains `its settings prevent the protocol 3 handshake that checks the key`. Set a password, and keep `max_protocol_version` at 3.
 
 The client does not connect again by itself. When the server changes while an application runs, the log of a WebSocket client has the same reason in a line that ends with `Not reconnecting.` After you correct the cause, start the application again.
 
