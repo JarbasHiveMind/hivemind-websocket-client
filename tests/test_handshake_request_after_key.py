@@ -52,6 +52,8 @@ def _wire(client, done):
     proto = HiveMindSlaveProtocol.__new__(HiveMindSlaveProtocol)
     proto.hm = client
     proto.identity = MagicMock(public_key="PUB")
+    proto.identity.get_pinned_noise_key.return_value = None
+    proto.internal_protocol = MagicMock(node_id="")
     proto.site_id = "site"
     proto.binarize = False
     proto.mpubkey = ""

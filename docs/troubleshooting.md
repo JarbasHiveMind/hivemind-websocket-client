@@ -69,7 +69,7 @@ In Python, a wrong password has these results:
 
 When the server already refuses the access key, both `HiveMessageBusClient` calls raise `ConnectionRefusedError` with the reason `too many failed handshakes`. The two `AsyncHiveMessageBusClient` calls do the same only when the identity has no [pinned key](security.md#server-key-pinning) for this server. An identity that connected before has one. The async calls then give the results of the table, also with the correct password ([#348](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/348)). After `too many failed handshakes`, wait 60 seconds and connect with a new client.
 
-The background reconnect of `HiveMessageBusClient` stops when you call `close()` or when the server refuses the access key. It does not start again by itself. `AsyncHiveMessageBusClient` has no background reconnect. When you catch the error, call `close()`, or `await client.close()` for the async client. Then make a new client with the correct password. `HiveMessageBusClient` keeps the reason of an earlier refusal. A second `connect()` on the same client raises that old reason when the handshake takes more than 5 seconds ([#399](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/399)).
+The background reconnect of `HiveMessageBusClient` stops when you call `close()`, when the server refuses the access key, or when the client refuses the server because of a [pinned key](security.md#server-key-pinning). It does not start again by itself. `AsyncHiveMessageBusClient` has no background reconnect. When you catch the error, call `close()`, or `await client.close()` for the async client. Then make a new client with the correct password. `HiveMessageBusClient` keeps the reason of an earlier refusal. A second `connect()` on the same client raises that old reason when the handshake takes more than 5 seconds ([#399](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/399)).
 
 ## The hub does not answer
 
@@ -88,9 +88,25 @@ Error: HiveMind refused this identity: the server Noise static key for 127.0.0.1
 
 The server shows a Noise key that is not the pinned key. `test-identity` prints only the `forget-server` advice for this refusal.
 
-Fix: if you reinstalled or restored hivemind-core, stop every application that uses the identity. Run `hivemind-client --app <name> forget-server`. For an identity that only an HTTP client uses, the command lists the pin and does not remove it, so run it again with `--pinned-key <key>`, without `--host` and `--port`. Wait one minute, then start the applications again. If the client is refused again, [Forget a server key](security.md#forget-a-server-key) lists the causes.
+Fix: if you reinstalled or restored hivemind-core, stop every application that uses the identity. Run the whole command in the error, for example `hivemind-client --app <name> forget-server --host <address> --port <port>`. The address is in the command only when the application does not use the address in the identity. Without it, the command can remove the pin of another server. For an identity that only an HTTP client uses, the command lists the pin and does not remove it, so run it again with `--pinned-key <key>`, without `--host` and `--port`. Wait one minute, then start the applications again. If the client is refused again, [Forget a server key](security.md#forget-a-server-key) lists the causes.
 
 If you did not reinstall or restore it, find out which machine answers at that address before you trust it. [Security](security.md#server-key-pinning) has the details.
+
+## The pinned server offers no protocol 3
+
+```text
+ConnectionRefusedError: HiveMind refused this identity: the server at 127.0.0.1:15678 offers no handshake that can check its pinned key. Another machine may be answering at this address. Run 'hivemind-client --app docs-sat forget-server' only if this server now has a release without protocol 3
+```
+
+The client used the encrypted handshake of protocol 3 with this server before, and stored (pinned) the key of the server. The machine that answers does not offer protocol 3, so the client cannot check the key.
+
+Find the case that applies:
+
+- You installed an older hivemind-core, for example 4.0.0, or you installed hivemind-core again without `--prerelease=allow`, which can select 4.0.0. Do not run the command in the error. In the Python environment of hivemind-core on the server, run `uv pip show hivemind-core` to see the version. Upgrade it with `uv pip install -U --prerelease=allow hivemind-core`. Then start hivemind-core and the application again.
+- Your server has a new address, and another machine has the old one. Follow [When the server moves](security.md#when-the-server-moves). Do not remove the pin.
+- You did not change the server. Find out which machine answers at that address, for example in the device list of your router, and keep the pin. If it is your server, look at the version of hivemind-core as in the first case.
+
+[A pinned server without protocol 3](security.md#a-pinned-server-without-protocol-3) has the details, and the steps to keep an older release.
 
 ## The client refuses to create the shared file
 

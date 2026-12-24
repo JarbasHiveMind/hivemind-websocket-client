@@ -65,8 +65,8 @@ class HiveMindHTTPClient(threading.Thread):
                  http_timeout: float = HTTP_TIMEOUT,
                  max_protocol_version: int = 3):
         super().__init__(daemon=True)
-        # Read by HiveMindSlaveProtocol._should_use_noise(). Set to 2 to force
-        # the legacy handshake.
+        # Read by HiveMindSlaveProtocol._should_use_noise(). 2 forbids the
+        # Noise handshake.
         self.max_protocol_version = max_protocol_version
         self.bin_callbacks = bin_callbacks or BinaryDataCallbacks()
         self.http_timeout = http_timeout

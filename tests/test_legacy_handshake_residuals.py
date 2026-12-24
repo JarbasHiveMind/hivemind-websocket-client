@@ -22,7 +22,7 @@ PRESHARED = "a" * 32
 
 def _protocol(crypto_key=None, password=False):
     proto = HiveMindSlaveProtocol.__new__(HiveMindSlaveProtocol)
-    proto.hm = MagicMock()
+    proto.hm = MagicMock(reads_node_id_pin=False)
     proto.hm.crypto_key = crypto_key
     # a bare MagicMock answers any attribute, and _should_use_noise compares
     # this one with `< PROTOCOL_V3`, which raises TypeError on a mock. These
@@ -31,6 +31,7 @@ def _protocol(crypto_key=None, password=False):
     proto.hm.handshake_event = threading.Event()
     proto.hm.session_id = "sess"
     proto.identity = MagicMock(public_key="PUB")
+    proto.identity.get_pinned_noise_key.return_value = None
     proto.site_id = "site"
     proto.binarize = False
     proto.mpubkey = ""
