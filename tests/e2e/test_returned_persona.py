@@ -1,0 +1,160 @@
+"""A satellite keeps the persona that a skill summoned, on each client class.
+
+ovos-core stores nothing for a named session (OVOS-SESSION-2 §2.2): the active
+persona is ``persona_id`` of the session, and the client brings it back with
+its next message.
+"""
+import asyncio
+import threading
+import time
+
+import pytest
+from hivescope import TopologyBuilder
+from json_database import JsonStorage
+from ovos_bus_client.message import Message
+
+from hivemind_bus_client.async_client import AsyncHiveMessageBusClient
+from hivemind_bus_client.client import HiveMessageBusClient
+from hivemind_bus_client.http_client import HiveMindHTTPClient
+from hivemind_bus_client.identity import NodeIdentity
+
+from .test_pins_of_two_clients import Server
+
+PASSWORD = "persona-horse-battery-staple-92"
+UTTERANCE = "recognizer_loop:utterance"
+
+
+def _wait_for(predicate, timeout=15):
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        assert time.monotonic() < deadline, "timeout"
+        time.sleep(0.02)
+
+
+class Satellite:
+    """One client of the server, with the answers that it received."""
+
+    def __init__(self, kind, name, master, http, tmp_path):
+        self.kind, self.master = kind, master
+        self.heard = []
+        identity = NodeIdentity(identity_file=JsonStorage(str(tmp_path / f"{name}.json")))
+        identity.name = name
+        identity.access_key = f"key-{name}"
+        identity.password = PASSWORD
+        identity.default_master = "ws://127.0.0.1"
+        identity.default_port = int(master.network_protocol.url.rstrip("/").rsplit(":", 1)[1])
+        identity.noise_key = str(tmp_path / f"{name}.noise")
+        if kind == "async":
+            self.loop = asyncio.new_event_loop()
+            self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
+            self.thread.start()
+            self._run(self._connect_async(identity, name))
+        elif kind == "http":
+            self.client = HiveMindHTTPClient(identity=identity, host="http://127.0.0.1",
+                                             port=http.http_port, useragent=name)
+            self.client.connect(site_id=name)
+        else:
+            self.client = HiveMessageBusClient(identity=identity, useragent=name)
+            self.client.connect(site_id=name)
+        self.client.on_mycroft("speak", lambda m: self.heard.append(m.data["utterance"]))
+
+    async def _connect_async(self, identity, name):
+        self.client = AsyncHiveMessageBusClient(identity=identity, useragent=name)
+        await self.client.connect(site_id=name)
+
+    def _run(self, coroutine):
+        return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout=30)
+
+    def say(self, text):
+        """Send an utterance and return the message on the OVOS bus."""
+        message = Message(UTTERANCE, {"utterances": [text]})
+        if self.kind == "async":
+            self._run(self.client.emit(message))
+        else:
+            self.client.emit(message)
+
+        def arrived():
+            last = self.master.agent_protocol.last_injected(UTTERANCE)
+            return last if last and last.data["utterances"] == [text] else None
+
+        _wait_for(arrived)
+        return arrived()
+
+    def close(self):
+        if self.kind == "async":
+            self._run(self.client.close())
+            self.loop.call_soon_threadsafe(self.loop.stop)
+            self.thread.join(timeout=10)
+        elif self.kind == "http":
+            self.client.disconnect()
+            self.client.shutdown()
+        else:
+            self.client.close()
+
+
+@pytest.fixture
+def satellites(request, tmp_path):
+    builder = TopologyBuilder()
+    master = builder.add_master("M0", use_loopback=True)
+    for name in ("kitchen", "bedroom"):
+        master.register_satellite(f"key-{name}", password=PASSWORD,
+                                  allowed_types=[UTTERANCE, "speak"])
+    builder.start_all()
+    http = Server(master, tmp_path) if request.param == "http" else None
+    opened = []
+    try:
+        for name in ("kitchen", "bedroom"):
+            opened.append(Satellite(request.param, name, master, http, tmp_path))
+        yield opened
+    finally:
+        for satellite in opened:
+            satellite.close()
+        if http:
+            http.stop()
+        builder.stop_all()
+
+
+def _answer(satellite, question, text, persona_id=None):
+    """The skill answers ``question`` and leaves ``persona_id`` in the session."""
+    reply = question.reply("speak", {"utterance": text})
+    reply.context["session"].pop("persona_id", None)
+    if persona_id:
+        reply.context["session"]["persona_id"] = persona_id
+    satellite.master.emit_on_bus(reply)
+    _wait_for(lambda: text in satellite.heard)
+
+
+def _persona(message):
+    return message.context["session"].get("persona_id")
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#435")
+@pytest.mark.parametrize("satellites", ["sync", "async", "http"], indirect=True)
+def test_a_summoned_persona_stays_until_the_release(satellites):
+    kitchen, bedroom = satellites
+    _answer(kitchen, kitchen.say("summon Alice"), "Alice is here", persona_id="Alice")
+
+    question = kitchen.say("who are you")
+    assert _persona(question) == "Alice"
+    assert _persona(bedroom.say("who are you too")) is None
+    assert bedroom.heard == []
+
+    _answer(kitchen, question, "I am Alice", persona_id="Alice")
+    _answer(kitchen, kitchen.say("goodbye Alice"), "Alice is gone")
+    assert _persona(kitchen.say("is anybody there")) is None
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#435")
+@pytest.mark.parametrize("satellites", ["sync"], indirect=True)
+def test_a_satellite_that_returns_keeps_its_persona(satellites):
+    kitchen, _ = satellites
+    _answer(kitchen, kitchen.say("summon Alice"), "Alice is here", persona_id="Alice")
+
+    client, old_transport = kitchen.client, kitchen.client.noise_transport
+    client.retry = 0.01
+    for connection in list(kitchen.master.network_protocol.clients.values()):
+        connection.disconnect()
+    _wait_for(lambda: client.handshake_event.is_set()
+              and client.noise_transport not in (None, old_transport))
+
+    assert _persona(kitchen.say("who are you")) == "Alice"
