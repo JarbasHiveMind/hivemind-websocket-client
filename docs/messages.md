@@ -52,14 +52,46 @@ bus {'utterance': 'hello'}
 
 ## Session state
 
-The server stores nothing between two messages of a client. The client keeps the state of its session and sends it back:
+A session is one conversation with the server, and its name is the `session_id`. The assistant does not store the state of this conversation. `HiveMessageBusClient`, `AsyncHiveMessageBusClient` and `HiveMindHTTPClient` store it for you:
 
-1. Each `BUS` message from the server with the `session_id` of this client replaces the stored state.
-2. The next message that you send without a session gets the stored state.
+1. Each `BUS` message from the server with the `session_id` of this client replaces the stored state. A field that is not in the message is forgotten.
+2. A message that you send with no session, or with an empty one, gets the stored state.
 
-The stored state has the active persona (`persona_id`), the skill that waits for an answer (`response_mode`), the active skills (`active_handlers`, `converse_handlers`) and the context of the conversation (`intent_context`). When the server returns a session without one of these fields, the client forgets that field. So a persona stays active until the user or the server ends it.
+| Field | What the assistant loses without it |
+| :--- | :--- |
+| `persona_id` | The persona that the user summoned. The next question goes to the usual skills |
+| `response_mode` | The skill that asked a question. It does not get the answer of the user |
+| `active_handlers`, `converse_handlers` | The skills that the user talked to last |
+| `intent_context` | The words that a follow-up question refers to |
 
-A session that you put in the context of a message stays as it is, and the client adds only a missing `session_id` or `site_id`. A program with more than one conversation, for example a chat bridge with one session for each room, must therefore store the returned session of each conversation and send it back itself.
+The state is in memory only: a restart of your program loses it. `response_mode` has a time limit (`expires_at`, in seconds since 1970), and the client does not send it after that time.
+
+When you set a session yourself, the client does not add the stored state to it. It adds only a missing `session_id` or `site_id`. A program with more than one conversation, for example a chat bridge with one session for each room, must store the state of each one:
+
+```python
+from hivemind_bus_client.message import HiveMessageType
+from ovos_bus_client.message import Message
+
+STATE = ("active_handlers", "converse_handlers", "response_mode", "intent_context", "persona_id")
+rooms = {}  # session_id -> state
+
+
+def keep(message):
+    session = message.payload.context.get("session") or {}
+    if session.get("session_id") in rooms:
+        rooms[session["session_id"]] = {k: session[k] for k in STATE if k in session}
+
+
+def say(client, room, text):
+    state = rooms.setdefault(room, {})
+    client.emit(Message("recognizer_loop:utterance", {"utterances": [text]},
+                        {"session": {**state, "session_id": room}}))
+
+
+client.on(HiveMessageType.BUS, keep)
+```
+
+Send back only these fields. The returned session also has the limits that the server set, for example `blacklisted_skills`. If you send them back, a limit stays after the operator removes it.
 
 ## Message types
 
