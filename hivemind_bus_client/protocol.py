@@ -414,8 +414,10 @@ class HiveMindSlaveProtocol:
     # closed connection takes the name away, and that start then sends nothing.
     # Only _take_key_job sets it, and _own_key_job releases it.
     _key_job: Optional[object] = field(default=None, repr=False)
-    # Message 1 on its way to the socket of the async client
-    _message_1: Optional[asyncio.Future] = field(default=None, repr=False)
+    # async client only: the sends of this connection, and its close. The event
+    # loop itself keeps no strong reference to a task.
+    _sends: set = field(default_factory=set, repr=False)
+    _closing: Optional[asyncio.Future] = field(default=None, repr=False)
     # Held while a handshake starts, so that its connection stays the current one
     connection_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
     # A fresh-XXpsk2 authentication failure, retained across socket resets for
@@ -632,9 +634,24 @@ class HiveMindSlaveProtocol:
         client ``emit`` returns ``None`` and nothing extra happens.
         """
         result = self.hm.emit(message)
-        if asyncio.iscoroutine(result):
-            return asyncio.ensure_future(result)
-        return None
+        if not asyncio.iscoroutine(result):
+            return None
+        send = asyncio.ensure_future(result)
+        self._sends.add(send)
+        send.add_done_callback(lambda _: self._send_ended(send, message.msg_type))
+        return send
+
+    def _send_ended(self, send: asyncio.Future, msg_type: str):
+        """Close the connection when a frame of the handshake was not sent.
+
+        The server waits for that frame, and the handshake cannot go on.
+        """
+        self._sends.discard(send)
+        if send.cancelled() or send.exception() is None:
+            return
+        LOG.error(f"could not send {msg_type} to HiveMind: {send.exception()!r}")
+        if msg_type in (HiveMessageType.HANDSHAKE, HiveMessageType.HELLO):
+            self._close_connection()
 
     def _should_use_noise(self, payload: dict) -> bool:
         """True when both peers are v3-capable and can run the Noise handshake.
@@ -858,7 +875,7 @@ class HiveMindSlaveProtocol:
             LOG.exception("failed to start Noise handshake")
             self._abort_noise("failed to initialize Noise handshake")
             return
-        self._message_1 = self._emit(HiveMessage(HiveMessageType.HANDSHAKE, {
+        self._emit(HiveMessage(HiveMessageType.HANDSHAKE, {
             "noise": {"pattern": pattern, "suite": suite,
                       "msg": msg1.hex()}}))
 
@@ -1006,17 +1023,16 @@ class HiveMindSlaveProtocol:
         self._kk_failure_close_pending = False
 
     def connection_closed(self) -> None:
-        """Stop a handshake that did not send its message 1.
+        """Stop a handshake that did not send its message 1, and each send.
 
-        The message is bound to the offer of its connection. On another
-        connection the server refuses it and counts a failed handshake.
+        These messages are bound to their connection. On another connection
+        the server refuses message 1 and counts a failed handshake.
         """
         with self.connection_lock:
             self._key_job = None
             self._server_handshake_payload = None
-            if self._message_1 is not None:
-                self._message_1.cancel()  # no effect on a message that went out
-                self._message_1 = None
+            for send in self._sends:
+                send.cancel()  # no effect on a message that went out
 
     def _is_failed_kk_attempt(self) -> bool:
         return (not self._noise_established
@@ -1109,7 +1125,7 @@ class HiveMindSlaveProtocol:
         try:
             result = self.hm.close_connection()
             if asyncio.iscoroutine(result):
-                asyncio.ensure_future(result)
+                self._closing = asyncio.ensure_future(result)
         except Exception:
             LOG.exception("failed to close the aborted connection")
 
