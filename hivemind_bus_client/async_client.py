@@ -809,15 +809,20 @@ class AsyncHiveMessageBusClient:
                     f"Can not send messages before opening the websocket "
                     f"connection. Failed to emit: {message.serialize()}")
 
-        if (message.msg_type not in (HiveMessageType.HANDSHAKE, HiveMessageType.HELLO)
-                and not self.handshake_event.is_set()):
-            try:
-                await asyncio.wait_for(self.handshake_event.wait(),
-                                       timeout=self._EMIT_HANDSHAKE_TIMEOUT)
-            except asyncio.TimeoutError:
-                raise HandshakeNotComplete(
-                    f"{message.msg_type} message not sent: the HiveMind "
-                    "handshake is not complete") from None
+        if message.msg_type not in (HiveMessageType.HANDSHAKE, HiveMessageType.HELLO):
+            if not self.handshake_event.is_set():
+                try:
+                    await asyncio.wait_for(self.handshake_event.wait(),
+                                           timeout=self._EMIT_HANDSHAKE_TIMEOUT)
+                except asyncio.TimeoutError:
+                    raise HandshakeNotComplete(
+                        f"{message.msg_type} message not sent: the HiveMind "
+                        "handshake is not complete") from None
+            # The last handshake frames are tasks. An emit() that the loop
+            # started before them would send its message first.
+            hello = self.protocol._hello if self.protocol is not None else None
+            if hello is not None and not hello.done():
+                await asyncio.wait({hello})
 
         try:
             # Auto-inject routing context for BUS messages

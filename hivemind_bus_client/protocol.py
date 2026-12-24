@@ -403,6 +403,8 @@ class HiveMindSlaveProtocol:
     _kk_failure_close_pending: bool = field(default=False, repr=False)
     # True from the legacy HANDSHAKE of this connection until its answer
     _legacy_handshake_started: bool = field(default=False, repr=False)
+    # async client only: the send of the HELLO that opens the session
+    _hello: Optional[asyncio.Future] = field(default=None, repr=False)
     _server_hello_payload: Optional[dict] = field(default=None, repr=False)
     _server_handshake_payload: Optional[dict] = field(default=None, repr=False)
     # A fresh-XXpsk2 authentication failure, retained across socket resets for
@@ -609,7 +611,7 @@ class HiveMindSlaveProtocol:
             return pinned
         return self.identity.get_pinned_noise_key(self.node_id or "unknown")
 
-    def _emit(self, message: HiveMessage):
+    def _emit(self, message: HiveMessage) -> Optional[asyncio.Future]:
         """Send a protocol frame through the bound client.
 
         The handshake state machine is shared by both the threading client
@@ -624,7 +626,8 @@ class HiveMindSlaveProtocol:
         """
         result = self.hm.emit(message)
         if asyncio.iscoroutine(result):
-            asyncio.ensure_future(result)
+            return asyncio.ensure_future(result)
+        return None
 
     def _should_use_noise(self, payload: dict) -> bool:
         """True when both peers are v3-capable and can run the Noise handshake.
@@ -848,10 +851,10 @@ class HiveMindSlaveProtocol:
 
         # first Noise transport message: session data + site id + pubkey
         sess = Session(self.hm.session_id)
-        self._emit(HiveMessage(HiveMessageType.HELLO,
-                                 {"pubkey": self.identity.public_key,
-                                  "session": sess.serialize(),
-                                  "site_id": self.site_id}))
+        self._hello = self._emit(HiveMessage(HiveMessageType.HELLO, {
+            "pubkey": self.identity.public_key,
+            "session": sess.serialize(),
+            "site_id": self.site_id}))
         self.hm.handshake_event.set()
 
     def _forget_cached_psk(self) -> None:
@@ -1087,7 +1090,7 @@ class HiveMindSlaveProtocol:
         msg = HiveMessage(HiveMessageType.HELLO, {"pubkey": self.identity.public_key,
                                                   "session": sess.serialize(),
                                                   "site_id": self.site_id})
-        self._emit(msg)
+        self._hello = self._emit(msg)
         self.hm.handshake_event.set()
         return True
 
