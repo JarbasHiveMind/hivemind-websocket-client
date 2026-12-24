@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.3.20a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.20a2) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.20a1...1.3.20a2)
+
+**Closed issues:**
+
+- flaky test: test\_run\_forever\_while\_the\_worker\_thread\_starts counts a second connection [\#417](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/417)
+
+**Merged pull requests:**
+
+- test: keep the worker alive until run\_forever\(\) joins it [\#446](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/446) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.3.20a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.20a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.19a1...1.3.20a1)
+
+**Merged pull requests:**
+
+- fix: keep the credentials of an application in reset-pgp [\#426](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/426) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.19a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.19a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.18a1...1.3.19a1)
@@ -359,17 +379,9 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.3a1...1.2.4a1)
 
-**Merged pull requests:**
-
-- fix: a wire payload must be a JSON object, and nothing repairs it [\#290](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/290) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.2.3a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.3a1) (2026-09-19)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.2a1...1.2.3a1)
-
-**Merged pull requests:**
-
-- fix: a client built without identity= says it presents the shared identity [\#288](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/288) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.2a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.2a1) (2026-09-18)
 
