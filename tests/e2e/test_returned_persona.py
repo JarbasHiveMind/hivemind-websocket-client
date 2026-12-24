@@ -65,9 +65,9 @@ class Satellite:
     def _run(self, coroutine):
         return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout=30)
 
-    def say(self, text):
+    def say(self, text, **context):
         """Send an utterance and return the message on the OVOS bus."""
-        message = Message(UTTERANCE, {"utterances": [text]})
+        message = Message(UTTERANCE, {"utterances": [text]}, context)
         if self.kind == "async":
             self._run(self.client.emit(message))
         else:
@@ -171,3 +171,42 @@ def test_a_satellite_that_returns_keeps_its_persona(satellites):
               and client.noise_transport not in (None, old_transport))
 
     assert _persona(kitchen.say("who are you")) == "Alice"
+
+
+@pytest.mark.parametrize("empty", [{}, None], ids=["empty", "null"])
+@pytest.mark.parametrize("satellites", ["sync", "async", "http"], indirect=True)
+def test_an_empty_session_gets_the_stored_state(satellites, empty):
+    kitchen, _ = satellites
+    _answer(kitchen, kitchen.say("summon Alice"), "Alice is here", persona_id="Alice")
+
+    assert _persona(kitchen.say("who are you", session=empty)) == "Alice"
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#462")
+@pytest.mark.parametrize("satellites", ["sync", "async", "http"], indirect=True)
+def test_a_new_site_is_sent_and_the_persona_stays(satellites):
+    kitchen, _ = satellites
+    _answer(kitchen, kitchen.say("summon Alice"), "Alice is here", persona_id="Alice")
+
+    kitchen.client.site_id = "garage"
+
+    question = kitchen.say("who are you")
+    assert question.context["session"]["site_id"] == "garage"
+    assert _persona(question) == "Alice"
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#462")
+@pytest.mark.parametrize("satellites", ["sync", "async", "http"], indirect=True)
+def test_a_new_session_starts_without_the_old_persona(satellites):
+    kitchen, _ = satellites
+    first = kitchen.say("summon Alice")
+    _answer(kitchen, first, "Alice is here", persona_id="Alice")
+
+    kitchen.client.session_id = "conversation-2"
+
+    question = kitchen.say("who are you")
+    assert question.context["session"]["session_id"] != first.context["session"]["session_id"]
+    assert _persona(question) is None
+
+    _answer(kitchen, question, "Bob is here", persona_id="Bob")
+    assert _persona(kitchen.say("and now")) == "Bob"
