@@ -293,13 +293,18 @@ def test_a_lost_connection_and_the_new_one_are_shown(hive, terminal, reason, lin
         "== connected to HiveMind", line, "== connected to HiveMind again"]
 
 
-def test_the_terminal_waits_for_a_server_that_starts_later(hive, terminal):
+def test_the_terminal_waits_for_a_server_that_starts_later(hive, terminal, monkeypatch):
     with socket.create_server(("127.0.0.1", 0)) as unused:
         port = unused.getsockname()[1]
-    late = threading.Thread(target=lambda: (time.sleep(8), hive(port=port)), daemon=True)
-    late.start()
+    echo = scripts.click.echo
+
+    def echo_and_start(text, **options):
+        echo(text, **options)
+        if text.startswith("no connection"):
+            hive(port=port)
+
+    monkeypatch.setattr(scripts.click, "echo", echo_and_start)
     code, shown = terminal(port)
-    late.join(15)
     assert code == 0
     assert shown.count(f"no connection to ws://127.0.0.1:{port} yet") == 1
     assert "== connected to HiveMind\n" in shown
