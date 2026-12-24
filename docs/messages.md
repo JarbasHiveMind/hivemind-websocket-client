@@ -50,25 +50,21 @@ bus {'utterance': 'hello'}
 4. Listen with `client.on(HiveMessageType.X, handler)` for envelopes, or `client.on_mycroft("speak", handler)` for OVOS messages inside `BUS`.
 5. Wait for one answer with `wait_for_message`, `wait_for_payload`, `wait_for_mycroft`, `wait_for_response` or `wait_for_payload_response`. Each takes a `timeout` in seconds (default 3) and returns `None` when it runs out.
 
-## The session of a satellite
+## The session in the HELLO
 
-The pipeline is the ordered list of plugins that OVOS uses to find the skill for an utterance. A satellite uses the pipeline of the server, unless it has one of its own.
+After the handshake, the client sends a `HELLO` that declares the session of the satellite. The language, the location, the units and the date and time formats in it come from the OVOS configuration of the satellite (`mycroft.conf`).
 
-To give one satellite its own pipeline, add `intents.pipeline` to the OVOS configuration of that satellite (`~/.config/mycroft/mycroft.conf`), and restart the satellite. Keep the other settings in the file. To go back to the pipeline of the server, remove `pipeline` and restart the satellite.
+The pipeline is the ordered list of plugins that OVOS uses to find the skill for an utterance. The `HELLO` has a `pipeline` only when the satellite has one of its own:
 
-```json
-{
-  "intents": {
-    "pipeline": ["ovos-padatious-pipeline-plugin-high", "ovos-fallback-pipeline-plugin-low"]
-  }
-}
-```
+| `intents.pipeline` in the configuration of the satellite | `pipeline` in the `HELLO` |
+| :--- | :--- |
+| Not set, or an empty list | Absent |
+| The same list, in the same order, as the `mycroft.conf` that `ovos-config` ships | Absent |
+| Any other list | That list |
 
-- The list replaces the whole pipeline of the server for this satellite. Name each plugin that you need, in order.
-- The plugins run on the server, so name only plugins that the server has.
-- An empty list, or the same list that `ovos-config` ships, is the same as no list.
+`ovos-config autoconfigure --platform <name>` can write a pipeline to the configuration of the user. The `HELLO` of that satellite then has this pipeline.
 
-The client reads the configuration when it connects. It sends the pipeline with the language, the location and the units of the satellite, in the `HELLO` message that follows the handshake. The server uses these values for each later message that does not have its own. A message that carries a full `Session` has its own pipeline.
+The `HELLO` only declares the pipeline, and the server decides if it uses it. hivemind-core 5.4.20a1 does not use it. A message that carries a full `Session` always has a pipeline, also when the `HELLO` has none.
 
 ## Message types
 
