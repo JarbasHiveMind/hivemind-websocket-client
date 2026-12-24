@@ -719,8 +719,12 @@ class HiveMindHTTPClient(threading.Thread):
         # An HTTP-level auth failure must surface here, not silently fall into
         # the handshake loop against a hub that already refused us.
         if not response.ok:
-            raise ConnectionRefusedError(
-                f"HiveMind refused the connection: HTTP {response.status_code}")
+            reason = f"HTTP {response.status_code}"
+            try:
+                reason = f"{response.json()['error']} ({reason})"
+            except (ValueError, KeyError, TypeError):
+                pass  # not the server: a proxy answers with a page of its own
+            raise ConnectionRefusedError(f"HiveMind refused the connection: {reason}")
         payload = response.json()
         if isinstance(payload, dict) and payload.get("error"):
             raise ConnectionRefusedError(

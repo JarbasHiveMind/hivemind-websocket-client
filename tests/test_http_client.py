@@ -156,8 +156,6 @@ class TestConnectChecksStatus:
         assert not client.connected.is_set()
         client.wait_for_handshake.assert_not_called()
 
-    @pytest.mark.xfail(strict=True, raises=AssertionError,
-                       reason="hivemind-websocket-client#429")
     def test_a_refused_connect_gives_the_reason_of_the_server(self):
         client = self._connect_client()
         with patch("hivemind_bus_client.http_client.requests.post") as post:
