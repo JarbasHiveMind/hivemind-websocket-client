@@ -400,13 +400,7 @@ def test_one_message_that_the_server_denies_is_an_error(hive, terminal, command)
 
 def test_a_command_that_the_server_ends_shows_the_reason(hive, terminal):
     master = hive()
-    connected = master.hm_protocol._finish_noise_handshake
-
-    def forbid(client):
-        connected(client)
-        client.resolve_user(master.hm_protocol.db).can_escalate = False
-
-    master.hm_protocol._finish_noise_handshake = forbid
+    master.update_satellite(KEY, can_escalate=False)
     code, shown = _send_one(terminal, master, "escalate")
     assert code == 1
     assert ("Error: HiveMind did not confirm the message: "
