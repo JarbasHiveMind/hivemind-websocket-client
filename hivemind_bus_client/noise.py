@@ -189,6 +189,9 @@ class NoiseTransport:
             hexlify(handshake.remote_pubkey).decode("utf-8")
             if handshake.remote_pubkey else None)
         self.handshake_hash: Optional[bytes] = handshake.handshake_hash
+        # False until the peer proves that it accepted the static key of this
+        # side: with a frame, or with its last handshake message
+        self.peer_confirmed: bool = False
 
     def encrypt_frame(self, payload: Union[str, bytes]) -> bytes:
         """Encrypt one outgoing message as a single Noise transport message.
@@ -314,6 +317,7 @@ class NoiseTransport:
                     f"Noise transport message rejected (tampered, replayed "
                     f"or out-of-order): {e}") from e
 
+            self.peer_confirmed = True
             marker, body = plaintext[:1], plaintext[1:]
 
             if marker in (_FRAME_JSON, _FRAME_BINARY):

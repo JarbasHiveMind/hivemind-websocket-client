@@ -56,6 +56,34 @@ WORKER_JOIN_TIMEOUT = 5  # seconds to wait for the reconnect worker to stop in c
 # upgrade) before it is abandoned and the reconnect loop tries again
 WEBSOCKET_CONNECT_TIMEOUT = 30.0
 _WORKER_RUNNING = "HiveMind websocket reconnect worker is already running"
+#: Seconds until a refused client tries again, before the jitter that only adds
+#: to it. hivemind-core blocks an access key after 5 failed handshakes in 60
+#: seconds, so a refused client must not make several attempts in that time.
+REFUSED_RETRY_INTERVAL = 60.0
+
+#: What repairs each refusal of hivemind-core, for the log only
+_REFUSAL_REPAIRS = {
+    "invalid api key":
+        "Check that the client is registered on the server (hivemind-core "
+        "list-clients) and that it uses the same access key (hivemind-client "
+        "set-identity)",
+    "invalid authorization":
+        "Check the access key (hivemind-client set-identity)",
+    "password below strength policy":
+        "Set a stronger password for this client on the server and on the client",
+    "client Noise static key contradicts the pinned key":
+        "If this client was reinstalled or moved, run 'hivemind-core "
+        "reset-noise-pin <client id>' on the server. If not, another device "
+        "uses its access key",
+    "too many failed handshakes":
+        "Check the password. The server accepts attempts again after a time, "
+        "60 seconds by default",
+    "this node requires protocol v3 (the Noise handshake)":
+        "Set a password for this client on the server",
+    "this node requires the v3 Noise handshake":
+        "Do not set max_protocol_version below 3 on the client",
+}
+_DEFAULT_REPAIR = "Check the access key and the password (hivemind-client set-identity)"
 
 
 class BinaryDataCallbacks:
@@ -269,8 +297,8 @@ class HiveMessageBusClient(OVOSBusClient):
 
     def _init_worker_lifecycle(self) -> None:
         """Initialize reconnect-worker ownership state."""
-        # set to the server's reason when it refuses our credentials; while
-        # set, the reconnect lifecycle stays stopped
+        # why the current or the last connection was refused, by the server
+        # or by this client; the next attempt clears it
         self._auth_rejected = None
         self._stop_event = Event()
         self._worker_lock = Lock()
@@ -430,7 +458,6 @@ class HiveMessageBusClient(OVOSBusClient):
         if isinstance(error, ABNF):
             if self._is_auth_rejection(error):
                 self._clear_connection_state()
-                self.close()
             else:
                 LOG.debug("ignoring websocket control frame: opcode=%s",
                           error.opcode)
@@ -506,7 +533,7 @@ class HiveMessageBusClient(OVOSBusClient):
         # and it is the same reason the arguments above are read by position.
         closed_socket = (args[0] if args and args[0] is not None
                          else getattr(self, "client", None))
-        session_was_established = (self.handshake_event.is_set()
+        session_was_established = (self._session_accepted()
                                    or _session_was_established(closed_socket))
         if (close_code == self.AUTH_REJECTED_CLOSE_CODE
                 and not self._failed_kk_retry_pending()
@@ -526,35 +553,17 @@ class HiveMessageBusClient(OVOSBusClient):
 
         if (close_code == self.AUTH_REJECTED_CLOSE_CODE
                 and not self._failed_kk_retry_pending()):
-            # Reconnecting cannot help: the credentials do not change between
-            # attempts, so a retry loop here is an infinite loop that only
-            # emits close frames. Record it, say so once, and stop.
-            self._auth_rejected = (
-                close_reason or "the server refused these credentials"
-            )
-            LOG.error(
-                f"HiveMind refused this identity: {self._auth_rejected}. "
-                f"Check the access key and password "
-                f"(hivemind-client set-identity), and that the client is "
-                f"registered on the server (hivemind-core list-clients). "
-                f"Not reconnecting."
-            )
             self._clear_connection_state()
-            self.emitter.emit("auth_rejected", self._auth_rejected)
+            self._server_refused(close_reason or
+                                 "the server refused these credentials")
             self.emitter.emit("close")
-            self.close()
             return
 
         self._clear_connection_state()
         self.emitter.emit("close")
 
     def _is_auth_rejection(self, frame: ABNF) -> bool:
-        """True when *frame* is a CLOSE saying the credentials were refused.
-
-        Retrying cannot help: the identity does not change between attempts, so
-        without this the client reconnects forever and the operator sees only a
-        repeating raw close frame instead of "your key is wrong".
-        """
+        """True when *frame* is a CLOSE saying the credentials were refused."""
         if frame.opcode != ABNF.OPCODE_CLOSE:
             return False
         data = frame.data or b""
@@ -565,7 +574,7 @@ class HiveMessageBusClient(OVOSBusClient):
             return False
         if self._failed_kk_retry_pending():
             return False
-        if self.handshake_event.is_set():
+        if self._session_accepted():
             # A 1008 on an ESTABLISHED session is not a credential refusal.
             # hivemind-core sends 1008 from decode() for a non-Noise message
             # on a v3 session, an invalid Noise transport message and an
@@ -583,18 +592,41 @@ class HiveMessageBusClient(OVOSBusClient):
             reason = data[2:].decode("utf-8") or "credentials refused"
         except UnicodeDecodeError:
             reason = "credentials refused"
+        self._server_refused(reason)
+        return True
+
+    def _session_accepted(self) -> bool:
+        """True when the server accepted this client on the open connection.
+
+        In ``XXpsk2`` the client sends the last message, and the server checks
+        the key of the client after that. hivemind-core sends no confirmation,
+        so until its first frame a close can still be the refusal of that key.
+        """
+        if not self.handshake_event.is_set():
+            return False
+        transport = getattr(self, "noise_transport", None)
+        return transport is None or bool(transport.peer_confirmed)
+
+    def _server_refused(self, reason: str) -> None:
+        if self._auth_rejected:
+            return  # websocket-client can report one close twice
+        LOG.error(f"HiveMind refused this identity: {reason}. "
+                  f"{_REFUSAL_REPAIRS.get(reason, _DEFAULT_REPAIR)}. "
+                  f"The client keeps trying slowly")
+        self._record_refusal(reason)
+
+    def _record_refusal(self, reason: str) -> None:
         self._auth_rejected = reason
-        LOG.error(
-            f"HiveMind refused this identity: {reason}. Check the access key "
-            f"and password (hivemind-client set-identity) and that the client "
-            f"is registered on the server (hivemind-core list-clients). "
-            f"Not reconnecting."
-        )
         try:
             self.emitter.emit("auth_rejected", reason)
         except Exception:  # noqa: BLE001
             LOG.exception("failed to emit auth_rejected")
-        return True
+
+    def _wrong_password(self) -> str | None:
+        """The reason when the last handshake failed because of the password."""
+        reason = getattr(getattr(self, "protocol", None),
+                         "_noise_auth_failure", None)
+        return reason if isinstance(reason, str) else None
 
     def _failed_kk_retry_pending(self) -> bool:
         """True when a 1008 close ends a failed ``KKpsk0`` attempt.
@@ -611,18 +643,15 @@ class HiveMessageBusClient(OVOSBusClient):
         return True
 
     def latch_refusal(self, reason: str) -> None:
-        """Stop reconnecting after this client refused the server.
+        """Record that this client refused the server.
 
-        The protocol calls this for a refusal that no retry can fix, such as
-        a server key that contradicts the pinned key.
+        That is a server key that contradicts the pinned key, or a server that
+        does not have the password. The caller closes the connection. The
+        client checks again slowly, because the cause can end on the server.
         """
-        self._auth_rejected = reason
-        LOG.error(f"HiveMind connection refused: {reason}. Not reconnecting.")
-        try:
-            self.emitter.emit("auth_rejected", reason)
-        except Exception:  # noqa: BLE001
-            LOG.exception("failed to emit auth_rejected")
-        self.close()
+        LOG.error(f"HiveMind connection refused: {reason}. "
+                  f"The client keeps trying slowly")
+        self._record_refusal(reason)
 
     def _clear_connection_state(self):
         # Read BEFORE the clear below, and remembered ON THE SOCKET.
@@ -641,7 +670,7 @@ class HiveMessageBusClient(OVOSBusClient):
         # into it even when on_open never fires — a hub that refuses the
         # upgrade outright closes with no open, and a genuinely refused key
         # must still latch there.
-        if self.handshake_event.is_set():
+        if self._session_accepted():
             _mark_session_established(getattr(self, "client", None))
         self.connected_event.clear()
         self.handshake_event.clear()
@@ -722,8 +751,11 @@ class HiveMessageBusClient(OVOSBusClient):
         """
         Waits for the HiveMind handshake to complete.
 
-        By default this waits for reconnect forever. Pass ``max_retries`` to
-        bound the wait for tests or command-line tools that need a hard fail.
+        By default this waits forever, also while the server refuses this
+        client: the operator can add its key later. Pass ``max_retries`` to
+        bound the wait. A bounded wait raises ``ConnectionRefusedError`` with
+        the reason of a refusal, and the client keeps trying in the background
+        until :meth:`close`.
 
         Parameters:
             timeout (float): Number of seconds to wait for each handshake or connection attempt before retrying.
@@ -735,19 +767,16 @@ class HiveMessageBusClient(OVOSBusClient):
             self.handshake_event.wait(timeout=timeout)
             if self.handshake_event.is_set():
                 return
-            noise_auth_failure = getattr(
-                getattr(self, "protocol", None), "_noise_auth_failure", None)
-            if (max_retries is not None
-                    and isinstance(noise_auth_failure, str)
-                    and noise_auth_failure):
-                # A bounded caller needs the cause, not a timeout. Unbounded
-                # clients keep reconnecting so a rotated password can recover.
-                raise ConnectionRefusedError(noise_auth_failure)
-            if self._auth_rejected:
-                # no number of retries fixes a wrong key or password
+            # read once: the worker clears both before its next attempt
+            wrong_password = self._wrong_password()
+            refused = self._auth_rejected
+            closed = self.stopping
+            if (wrong_password or refused) and (max_retries is not None or closed):
                 raise ConnectionRefusedError(
-                    f"HiveMind refused this identity: {self._auth_rejected}"
-                )
+                    wrong_password
+                    or f"HiveMind refused this identity: {refused}")
+            if closed:
+                raise RuntimeError("the client was closed during the handshake")
             if max_retries is not None and attempts >= max_retries:
                 raise RuntimeError("timed out waiting for handshake")
             attempts += 1
@@ -756,17 +785,11 @@ class HiveMessageBusClient(OVOSBusClient):
                     self.protocol.start_handshake()
                 except (ValueError, RuntimeError) as error:
                     # The socket went down between the check above and the
-                    # send: a refusal that closed it, or a drop the worker
-                    # is about to replace. A refusal has its reason by now;
-                    # a drop is the next iteration's business.
-                    if self._auth_rejected:
-                        raise ConnectionRefusedError(
-                            f"HiveMind refused this identity: "
-                            f"{self._auth_rejected}"
-                        ) from error
+                    # send. The next iteration reports a refusal, and the
+                    # worker replaces a dropped connection.
                     LOG.warning("handshake retry lost the connection: %s",
                                 error)
-            else:
+            elif not (wrong_password or refused):
                 LOG.warning("Can't start handshake because websocket connection is not yet open...")
                 self.connected_event.wait(timeout=timeout)
 
@@ -879,6 +902,9 @@ class HiveMessageBusClient(OVOSBusClient):
                 "ssl_version": ssl.PROTOCOL_TLS_CLIENT}
         try:
             while not self._stop_event.is_set():
+                self._auth_rejected = None
+                if self.protocol is not None:
+                    self.protocol._noise_auth_failure = None
                 opened = Event()
                 heard = Event()
                 self._ws_opened = opened
@@ -893,6 +919,10 @@ class HiveMessageBusClient(OVOSBusClient):
                 if self._stop_event.is_set():
                     break
 
+                wrong_password = self._wrong_password()
+                if wrong_password and not self._auth_rejected:
+                    self.latch_refusal(wrong_password)
+                refused = self._auth_rejected
                 # Jitter the wait (not the stored retry value) so that a core
                 # restart, which disconnects the whole fleet at once, does not
                 # make every satellite wake up and reconnect at the exact same
@@ -902,13 +932,17 @@ class HiveMessageBusClient(OVOSBusClient):
                 # instead would collapse half of the probability mass onto
                 # exactly 60s at the ceiling, waking the whole fleet at the
                 # same instant - the very thing the jitter prevents.
-                delay = min(self.retry, 60) * random.uniform(0.5, 1.5)
+                if refused:
+                    delay = REFUSED_RETRY_INTERVAL * random.uniform(1.0, 1.5)
+                else:
+                    delay = min(self.retry, 60) * random.uniform(0.5, 1.5)
                 LOG.warning("HiveMind websocket disconnected; reconnecting "
                             "in %.1f seconds", delay)
                 if self._stop_event.wait(delay):
                     break
 
-                self.retry = min(max(self.retry, 1) * 2, 60)
+                if not refused:
+                    self.retry = min(max(self.retry, 1) * 2, 60)
                 try:
                     self.emitter.emit("reconnecting")
                 except Exception as emitter_error:  # noqa: BLE001

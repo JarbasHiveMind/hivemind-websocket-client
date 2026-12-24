@@ -18,7 +18,7 @@ INFO - starting protocol v3 handshake: Noise_KKpsk0_25519_ChaChaPoly_SHA256
 INFO - protocol v3 Noise session established (pattern=KKpsk0)
 ```
 
-When the hub presents a key that is not the pinned key, the client refuses the session and stops:
+When the server presents a key that is not the pinned key, the client refuses the session. `connect(handshake_max_retries=3)` raises this error:
 
 ```text
 ConnectionRefusedError: HiveMind refused this identity: the server Noise static key for 127.0.0.1:15678 does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client --app docs-sat forget-server' only if the master was reinstalled or replaced
@@ -72,7 +72,7 @@ flowchart TD
     R -- yes --> P{hub key equals the pin?}
     P -- "no pin yet" --> PIN[pin the hub key] --> S[session established]
     P -- yes --> S
-    P -- no --> STOP[refuse and stop]
+    P -- no --> STOP[refuse: the sync client checks again after 60 to 90 seconds]
     R -- "no, after KKpsk0, sync client" --> RETRY[forget the cached PSK, retry once with XXpsk2, keep the pin]
     R -- "no, after KKpsk0, HTTP client" --> E[forget the cached PSK, keep the pin, no session]
     R -- "no, after KKpsk0, async client" --> G["keep the pin, no session: close() forgets the cached PSK"]
@@ -132,7 +132,7 @@ An async client that has a `node_id` pin for the server and no `host:port` pin f
 
 ### What removes a pin
 
-A connection never removes or replaces a pin. Only `forget-server` does. When `KKpsk0` fails, for example because hivemind-core no longer has this node's key, the sync client retries once with `XXpsk2`. That retry must show the pinned hivemind-core key too. A different key stops the client, and the client does not reconnect.
+A connection never removes or replaces a pin. Only `forget-server` does. When `KKpsk0` fails, for example because hivemind-core no longer has this node's key, the sync client retries once with `XXpsk2`. That retry must show the pinned hivemind-core key too. The client refuses a different key each time. The sync client checks the server again after 60 to 90 seconds, so it connects by itself when the server with the pinned key is back. It never accepts the other key. To trust a new server key, stop the application first, then follow [Forget a server key](#forget-a-server-key).
 
 ### Forget a server key
 

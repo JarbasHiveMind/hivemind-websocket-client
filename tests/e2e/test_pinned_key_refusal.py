@@ -1,8 +1,8 @@
 """A client-side pinned-key refusal, against a real hub.
 
 The client pinned a server key, and the server presents another key. The
-client must stop after the first refusal and name forget-server. It used to
-reconnect every few seconds forever.
+client must refuse it, name forget-server and not come back every few
+seconds. test_refused_satellite_keeps_trying.py covers the later attempts.
 """
 import pytest
 from json_database import JsonStorage
@@ -39,7 +39,7 @@ def master():
         b.stop_all()
 
 
-def test_a_server_key_that_contradicts_the_pin_stops_the_client(tmp_path, master):
+def test_a_server_key_that_contradicts_the_pin_is_refused(tmp_path, master):
     url = master.network_protocol.url
     first = _client(tmp_path, url, "dev-a")
     first.connect(site_id="s")
@@ -53,15 +53,8 @@ def test_a_server_key_that_contradicts_the_pin_stops_the_client(tmp_path, master
     client.emitter.on("open", lambda *a: opened.append(1))
     with pytest.raises(ConnectionRefusedError, match="forget-server"):
         client.connect(site_id="s", handshake_max_retries=3)
-    # The refusal latches and calls close(), which stops the reconnect worker.
-    # Once that thread has exited no reconnect can ever run, so wait on the
-    # thread, not on a delay that a slow runner can outlast.
-    assert client.stopping, "the refusal did not stop the client"
-    worker = client._get_worker_thread()
-    if worker is not None:
-        worker.join(timeout=10)
-        assert not worker.is_alive(), "the reconnect worker is still running"
     try:
+        assert not client.stopping
         assert client._auth_rejected and "forget-server" in client._auth_rejected
         assert len(opened) <= 2, f"client reconnected {len(opened)} times"
         assert client.identity.get_pinned_noise_key(pin_id) == "00" * 32

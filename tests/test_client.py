@@ -1190,7 +1190,7 @@ class TestAFailedKKCloseIsRetriedOnce(unittest.TestCase):
         self.close.assert_not_called()
         self.proto.identity.forget_noise_key.assert_not_called()
 
-    def test_a_refused_xx_retry_stops_the_client(self):
+    def test_a_refused_xx_retry_is_a_refusal(self):
         self.client.on_open()
         self._server_closes("KKpsk0")
         self.client.on_open()
@@ -1198,13 +1198,13 @@ class TestAFailedKKCloseIsRetriedOnce(unittest.TestCase):
         self._server_closes("XXpsk2", reason)
 
         self.assertEqual(self.client._auth_rejected, reason)
-        self.close.assert_called_once()
+        self.close.assert_not_called()
 
-    def test_a_1008_before_any_handshake_on_the_next_connection_stops(self):
+    def test_a_1008_before_any_handshake_on_the_next_connection_is_a_refusal(self):
         self.client.on_open()
         self._server_closes("KKpsk0")
         self.client.on_open()
         self._server_closes(None, "invalid api key")
 
         self.assertEqual(self.client._auth_rejected, "invalid api key")
-        self.close.assert_called_once()
+        self.close.assert_not_called()

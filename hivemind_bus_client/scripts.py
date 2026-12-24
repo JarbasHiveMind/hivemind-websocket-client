@@ -108,6 +108,12 @@ def identity_set(key: str, password: str, host: str, port: int, siteid: str):
     print(f"identity saved: {identity.IDENTITY_FILE.path}")
 
 
+def _connect(node: HiveMessageBusClient, siteid: str) -> None:
+    """Wait for the server, but end the command when it refuses this client."""
+    node.emitter.on("auth_rejected", lambda reason: node.close())
+    node.connect(FakeBus(), site_id=siteid)
+
+
 @hmclient_cmds.command(help="simple cli interface to inject utterances and print speech", name="terminal")
 @click.option("--key", help="HiveMind access key (default read from identity file)", type=str, default="")
 @click.option("--password", help="HiveMind password (default read from identity file)", type=str, default="")
@@ -131,7 +137,7 @@ def terminal(key: str, password: str, host: str, port: int, siteid: str):
 
     node = HiveMessageBusClient(key, host=host, port=port, password=password,
                                identity=identity)
-    node.connect(FakeBus(), site_id=siteid)
+    _connect(node, siteid)
 
     # node.connected_event.wait()
     print("== connected to HiveMind")
@@ -187,7 +193,7 @@ def send_mycroft(key: str, password: str, host: str, port: int, siteid: str, msg
 
     node = HiveMessageBusClient(key, host=host, port=port, password=password,
                                 identity=identity)
-    node.connect(FakeBus(), site_id=siteid)
+    _connect(node, siteid)
 
     node.connected_event.wait()
     print("== connected to HiveMind")
@@ -223,7 +229,7 @@ def escalate(key: str, password: str, host: str, port: int, siteid: str, msg: st
 
     node = HiveMessageBusClient(key, host=host, port=port, password=password,
                                identity=identity)
-    node.connect(FakeBus(), site_id=siteid)
+    _connect(node, siteid)
 
     node.connected_event.wait()
     print("== connected to HiveMind")
@@ -276,7 +282,7 @@ def propagate(key: str, password: str, host: str, port: int, siteid: str, msg: s
 
     node = HiveMessageBusClient(key, host=host, port=port, password=password,
                                identity=identity)
-    node.connect(FakeBus(), site_id=siteid)
+    _connect(node, siteid)
 
     node.connected_event.wait()
     print("== connected to HiveMind")
@@ -463,7 +469,7 @@ def ping(key: str, password: str, host: str, port: int, siteid: str,
 
     node = HiveMessageBusClient(key, host=host, port=port, password=password,
                                identity=identity)
-    node.connect(FakeBus(), site_id=siteid)
+    _connect(node, siteid)
     if not node.connected_event.wait(timeout=10):
         print("[ERROR] Failed to connect to HiveMind within 10 seconds")
         return
