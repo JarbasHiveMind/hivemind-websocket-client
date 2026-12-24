@@ -197,7 +197,7 @@ hivemind-client --app docs-sat forget-server --pinned-key <key>
 
 When `forget-server` removes a `host:port` pin and still lists a `node_id` pin, that pin can hold the old key or the current key of the server. The async client and the HTTP client accept only the key in the pin. Name that key only when one of these clients refuses the server.
 
-Use `forget-server` only when you know that hivemind-core changed its key, or when you keep [a release without protocol 3](#a-pinned-server-without-protocol-3). A changed key with no reinstall can mean that another machine answers at that address.
+Use `forget-server` only when you know that hivemind-core changed its key, when you keep [a release without protocol 3](#a-pinned-server-without-protocol-3), or when the pin belongs to a machine that is not your server. A changed key with no reinstall can mean that another machine answers at that address.
 
 If the client is refused again after `forget-server`, check these causes:
 
