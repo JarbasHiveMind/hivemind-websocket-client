@@ -305,6 +305,28 @@ def test_the_terminal_waits_for_a_server_that_starts_later(hive, terminal):
     assert "== connected to HiveMind\n" in shown
 
 
+def test_a_key_that_the_server_removes_is_a_refusal(hive, terminal):
+    master = hive()
+
+    def remove():
+        client = terminal.clients[0]
+        client.retry = 0.1
+        protocol = master.hm_protocol
+        for connection in list(protocol.clients.values()):
+            protocol.db.delete_client(connection.key)
+            connection.disconnect(1000, "")
+        _until(lambda: client._auth_rejected)
+        time.sleep(0.5)
+
+    code, shown = terminal(master.port, remove, "question")
+    assert code == 1
+    assert shown.splitlines()[1:3] == [
+        "connection to HiveMind lost, the client tries to connect again.",
+        "HiveMind refused this identity: invalid api key. Check the access key and "
+        "the password. Press Enter to stop."]
+    assert "'invalid api key'" not in shown
+
+
 def _send_one(terminal, master, command):
     return terminal(master.port, command_line=[
         "--app", "terminal-test", command, "--key", KEY, "--password", PASSWORD,

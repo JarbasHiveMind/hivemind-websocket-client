@@ -405,7 +405,8 @@ def terminal(key: str, password: str, host: str, port: int, siteid: str):
     def handle_close():
         nonlocal shown_loss
         line = _lost(node.close_reason)
-        if line != shown_loss and not node.refused and not node.stopping:
+        if (line != shown_loss and not node.stopping
+                and not (node.refused or node._auth_rejected)):
             shown_loss = line
             print(line)
         lost.set()

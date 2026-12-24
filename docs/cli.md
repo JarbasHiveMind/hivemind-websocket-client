@@ -111,6 +111,8 @@ hivemind-client --app docs-sat send-mycroft --msg recognizer_loop:utterance \
 == connected to HiveMind
 ```
 
+When hivemind-core denies the message or ends the connection, the command prints the reason and stops with exit code 1. The same applies to `escalate` and `propagate`. All the commands print `== connected to HiveMind` only after the server accepted the identity.
+
 ## escalate and propagate
 
 Each sends one OVOS message, wrapped as `ESCALATE(BUS(message))` or `PROPAGATE(BUS(message))`. They take the same options as `send-mycroft`. `--siteid` sets `target_site_id` on the outer envelope. A node delivers the inner `BUS` message to its bus only when its site matches, so pass the site of the target. The hub must allow the client to send these types (`hivemind-core allow-escalate`, `hivemind-core allow-propagate`).
@@ -143,7 +145,10 @@ The command prints one line for each fault:
 | Fault | Result |
 | :--- | :--- |
 | hivemind-core denied the message type | Prints the `hivemind-core allow-msg` command for that type, once for each type. Get the client ID from `hivemind-core list-clients`. |
-| No connection when you press Enter | Prints `not sent`. The client connects again by itself. Then type the question again. |
+| No connection when you press Enter | Prints `not sent`. Type the question again after the line `== connected to HiveMind again`. |
+| The connection is lost | Prints the reason, when the server gave one. The client tries to connect again. |
+| `client Noise static key contradicts the pinned key` | hivemind-core accepts only the identity that used the access key first. Stops with exit code 1. Use a new access key for this application, or run `hivemind-core reset-noise-pin <client id>` on the server. |
+| The server closes two connections in a row with code 1008 and the same reason | Prints the reason and stops with exit code 1. |
 | No server at the address | Prints `no connection to <host>:<port> yet` and continues to try. |
 | hivemind-core refused the access key or the password | Prints the reason and stops with exit code 1. |
 | `too many failed handshakes` | Stops with exit code 1. Correct the password, then wait 60 seconds, which is the default of `handshake_failure_window` in hivemind-core. |
