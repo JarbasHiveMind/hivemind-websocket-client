@@ -28,7 +28,7 @@ uv pip install --python .venv/bin/python --prerelease=allow -e ".[test,e2e]"
 1. Make a virtual environment in the clone, and install the package in editable mode with the `test` extra. Add `e2e` for the end-to-end suite.
 2. Run the unit suite: `python -m pytest tests --ignore=tests/e2e -q`.
 3. Run the end-to-end suite: `python -m pytest tests/e2e -q`. It starts real hivemind-core masters in the test process through hivescope, so it needs no running hub. `tests/e2e/conftest.py` points the XDG folders at a temporary folder, so the tests never touch your `~/.config/hivemind`.
-4. Open a pull request against `dev`. CI runs `tests/` with the `test` and `e2e` extras on Python 3.10 to 3.14 (`.github/workflows/build-tests.yml`).
+4. Open a pull request against `dev`. CI runs `tests/` with the `test` and `e2e` extras on Python 3.11 to 3.14 (`.github/workflows/build-tests.yml`).
 
 ## Extras
 
