@@ -44,7 +44,7 @@ bus {'utterance': 'hello'}
 
 ## Steps
 
-1. Send an OVOS message to the server with `client.emit_mycroft(Message(...))`. The client wraps it in a `BUS` envelope and adds the session and the site to its context. See [Session state](#session-state).
+1. Send an OVOS message to the server with `client.emit(Message(...))`. The client wraps it in a `BUS` envelope and adds the session and the site to its context. See [Session state](#session-state).
 2. To route a message through the hive, wrap a `BUS` envelope in a routing type: `HiveMessage(HiveMessageType.ESCALATE, HiveMessage(HiveMessageType.BUS, message))`. Send it with `client.emit(...)`.
 3. Set `target_site_id` on the outer envelope of a `BROADCAST`, `PROPAGATE` or `ESCALATE`. A node delivers the inner `BUS` message to its bus only when its site matches `target_site_id`. When it is not set, no node delivers it.
 4. Listen with `client.on(HiveMessageType.X, handler)` for envelopes, or `client.on_mycroft("speak", handler)` for OVOS messages inside `BUS`.
@@ -55,7 +55,11 @@ bus {'utterance': 'hello'}
 A session is one conversation with the server, and its name is the `session_id`. The assistant does not store the state of this conversation. `HiveMessageBusClient`, `AsyncHiveMessageBusClient` and `HiveMindHTTPClient` store it for you:
 
 1. Each `BUS` message from the server with the `session_id` of this client replaces the stored state. A field that is not in the message is forgotten.
-2. A message that you send with no session, or with an empty one, gets the stored state.
+2. A `BUS` message that you send with no session, or with an empty one, gets the stored state.
+
+A message that you wrap in a routing type, for example `ESCALATE`, gets no session from the client. Set the session of the inner message yourself.
+
+Make a new `Message` for each send. The client can write the session into your object, so an old object sends its old state again.
 
 | Field | What the assistant loses without it |
 | :--- | :--- |
@@ -64,11 +68,13 @@ A session is one conversation with the server, and its name is the `session_id`.
 | `active_handlers`, `converse_handlers` | The skills that the user talked to last |
 | `intent_context` | The words that a follow-up question refers to |
 
-The state is in memory only: a restart of your program loses it. `response_mode` has a time limit (`expires_at`, in seconds since 1970), and the client does not send it after that time.
+The state stays when the connection returns, but it is in memory only: a restart of your program loses it. To start a new conversation, set `client.session_id` to a new name. The client then does not send the state of the old one. `response_mode` has a time limit (`expires_at`, in seconds since 1970), and the client does not send it after that time.
 
-When you set a session yourself, the client does not add the stored state to it. It adds only a missing `session_id` or `site_id`. A program with more than one conversation, for example a chat bridge with one session for each room, must store the state of each one:
+When you set a session yourself, the client does not add the stored state to it. It adds only a missing `session_id` or `site_id`. A program with more than one conversation, for example a chat bridge with one session for each chat room, must store the state of each one:
 
 ```python
+import time
+
 from hivemind_bus_client.message import HiveMessageType
 from ovos_bus_client.message import Message
 
@@ -83,13 +89,19 @@ def keep(message):
 
 
 def say(client, room, text):
+    room = str(room)  # a session_id is a string
     state = rooms.setdefault(room, {})
+    mode = state.get("response_mode")
+    if mode and mode["expires_at"] <= time.time():
+        del state["response_mode"]
     client.emit(Message("recognizer_loop:utterance", {"utterances": [text]},
                         {"session": {**state, "session_id": room}}))
 
 
 client.on(HiveMessageType.BUS, keep)
 ```
+
+With `AsyncHiveMessageBusClient`, make `say` an `async def` function and write `await client.emit(...)`.
 
 Send back only these fields. The returned session also has the limits that the server set, for example `blacklisted_skills`. If you send them back, a limit stays after the operator removes it.
 
