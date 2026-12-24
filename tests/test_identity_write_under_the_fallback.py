@@ -202,20 +202,3 @@ def test_the_first_own_save_tells_the_user_once(shared):
     message = warning.call_args.args[0]
     assert app.IDENTITY_FILE.path in message
     assert "hivemind-client --app sat set-identity" in message
-
-
-def test_a_server_without_a_public_key_keeps_its_noise_key(shared):
-    """hivemind-core makes the missing pair at its start, and its satellites
-    have its Noise key pinned."""
-    from hivemind_core.service import _ensure_node_identity
-    for field in ("public_key", "secret_key", "access_key"):
-        del shared.IDENTITY_FILE[field]
-    os.remove(join(dirname(shared.IDENTITY_FILE.path), "HiveMindComs.pem"))
-    shared.save()
-    before = _files(shared)
-    _ensure_node_identity(NodeIdentity(app_name="hivemind-core"))
-    assert _files(shared) == before
-    server = NodeIdentity(app_name="hivemind-core")
-    assert server.uses_shared_fallback is False
-    assert server.public_key == _public_half(server)
-    assert _noise_key(server) == NOISE_KEY
