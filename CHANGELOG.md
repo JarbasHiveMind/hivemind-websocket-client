@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.19a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.19a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.18a1...1.3.19a1)
+
+**Merged pull requests:**
+
+- fix: drop hive.send messages from CASCADE and QUERY answers [\#439](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/439) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.18a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.18a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.17a1...1.3.18a1)
@@ -367,17 +375,9 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.1a1...1.2.2a1)
 
-**Merged pull requests:**
-
-- fix: set-identity without --host on a fresh identity saves the credentials [\#285](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/285) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.2.1a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.1a1) (2026-09-18)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.0a1...1.2.1a1)
-
-**Merged pull requests:**
-
-- fix: a named application reads the shared identity until it has its own [\#284](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/284) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.0a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.0a1) (2026-09-18)
 
