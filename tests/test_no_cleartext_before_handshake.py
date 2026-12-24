@@ -149,11 +149,12 @@ class _Master:
 
 class _WebsocketMaster(_Master):
     scheme = "ws"
+    keepalive = {}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.sockets = []
-        self.server = serve(self._handle, "127.0.0.1", 0)
+        self.server = serve(self._handle, "127.0.0.1", 0, **self.keepalive)
         self.port = self.server.socket.getsockname()[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
