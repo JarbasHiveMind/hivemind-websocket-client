@@ -7,7 +7,7 @@ verify: python -c "from hivemind_bus_client.identity import NodeIdentity as N; i
 see: cli.md
 -->
 
-A node identity holds the credentials that reach a hub and the keys that prove who the node is. This page tells you where each application keeps its identity, and what to do when the library refuses to write one.
+A node identity holds the credentials that reach a server and the keys that prove who the node is. This page tells you where each application keeps its identity, and what to do when the library refuses to write one.
 
 ## Example
 
@@ -47,7 +47,7 @@ client = HiveMessageBusClient(identity=NodeIdentity(app_name="docs-sat"))
 
 3. Pass `NodeIdentity(app_name="<name>")` to the client.
 
-4. Optional: run `hivemind-client --app <name> test-identity` to check the credentials against the hub.
+4. Optional: run `hivemind-client --app <name> test-identity` to check the credentials against the server.
 
 ## The identity folder
 
@@ -67,10 +67,10 @@ The Noise key file is named after `name` in the identity. With no `name`, the na
 
 | Key | Set by | Use |
 | :--- | :--- | :--- |
-| `access_key` | `set-identity --key` | Identifies the client to the hub |
+| `access_key` | `set-identity --key` | Identifies the client to the server |
 | `password` | `set-identity --password` | Input of the Noise PSK, never sent |
-| `default_master` | `set-identity --host` | Hub URL, `ws://` is added when the scheme is missing |
-| `default_port` | `set-identity --port` | Hub port, 5678 when not given |
+| `default_master` | `set-identity --host` | Server URL, `ws://` is added when the scheme is missing |
+| `default_port` | `set-identity --port` | Server port, 5678 when not given |
 | `site_id` | `set-identity --siteid` | Site of the node in `message.context` |
 | `public_key`, `secret_key` | `set-identity`, `reset-pgp` | RSA key pair for INTERCOM and the legacy handshake |
 | `name` | your code | Node label, and the stem of the Noise key file name |
@@ -100,14 +100,18 @@ The fallback warning names the fix:
 WARNING - 'kitchen-sat' has no identity file at /home/user/hm-demo/config/hivemind/kitchen-sat/_identity.json and reads the shared /home/user/hm-demo/config/hivemind/_identity.json. HIVEMIND-CRYPTO-1 §2 wants one identity per application: run 'hivemind-client --app kitchen-sat set-identity ...' to give it one
 ```
 
+The first `save()` or `create_keys()` of such an application gives it its own file and leaves the shared file as it is. The new file has the shared values and the changes of the application, and it names the same Noise key file, because hivemind-core accepts one Noise key for each access key. With another access key, the application gets another Noise key. A server key that the client pins goes to the shared file until the application has its own file.
+
+After that save, `hivemind-client --shared set-identity` no longer reaches the application. Change its values with `hivemind-client --app <name> set-identity`. The log gives this command and the path of the new file.
+
 A client built without `identity=` uses `NodeIdentity()` and logs that it uses the shared file.
 
 ### Provision the shared file
 
-`--shared` makes the CLI write the shared file, and create it when it does not exist. Use it when one identity for all applications is what you want. A hivemind-core hub before 5.3.16a1 needs this file. From 5.3.16a1, the hub uses `NodeIdentity(app_name="hivemind-core")` and makes its own key:
+`--shared` makes the CLI write the shared file, and create it when it does not exist. Use it when one identity for all applications is what you want. hivemind-core before 5.3.16a1 needs this file. From 5.3.16a1, hivemind-core uses `NodeIdentity(app_name="hivemind-core")` and makes its own key:
 
 ```bash
-hivemind-client --shared set-identity --siteid hub
+hivemind-client --shared set-identity --siteid server
 ```
 
 ```text
@@ -135,13 +139,13 @@ ValueError: refusing to write a private key beside the shared /home/user/hm-demo
 
 ## A damaged identity file
 
-An identity file that exists but does not parse stops the node. The library does not make a new identity, because a new identity has a new Noise key, and each hub that pinned the old key then refuses the node:
+An identity file that exists but does not parse stops the node. The library does not make a new identity, because a new identity has a new Noise key, and each server that pinned the old key then refuses the node:
 
 ```text
-hivemind_bus_client.exceptions.IdentityFileCorrupted: identity file /home/user/hm-demo/config/hivemind/docs-nohub/_identity.json exists but could not be parsed. Refusing to mint a new identity — restore it from a backup or delete it to start over as a new node.
+hivemind_bus_client.exceptions.IdentityFileCorrupted: identity file /home/user/hm-demo/config/hivemind/docs-sat/_identity.json exists but could not be parsed. Refusing to mint a new identity — restore it from a backup or delete it to start over as a new node.
 ```
 
-Restore the file from a backup. If you delete it, the node starts as a new node with a new Noise key. The hub pinned the old key, so run `hivemind-core reset-noise-pin` on the hub to make it forget that pin.
+Restore the file from a backup. If you delete it, the node starts as a new node with a new Noise key. The server pinned the old key, so run `hivemind-core reset-noise-pin` on the server to make it forget that pin.
 
 ---
 [← Install and connect](install-and-connect.md) · [Home](index.md) · [CLI reference →](cli.md)

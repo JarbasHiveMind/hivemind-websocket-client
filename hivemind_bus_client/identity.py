@@ -1,7 +1,9 @@
 import json
 import os
 import re
-from os.path import basename, dirname, isabs, isdir, isfile, join
+from copy import deepcopy
+from os.path import (basename, commonpath, dirname, isabs, isdir, isfile, join,
+                     normpath, pardir, relpath)
 from poorman_handshake.asymmetric.utils import export_RSA_key, create_RSA_key
 from json_database import JsonConfigXDG, JsonStorage
 from ovos_utils.log import LOG
@@ -12,6 +14,9 @@ from typing import Dict, List, Optional
 
 # one path segment: no separators, and it cannot be "." or ".."
 _APP_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+_RSA_KEY_NAME = "HiveMindComs.pem"
 
 
 class NodeIdentity:
@@ -30,6 +35,13 @@ class NodeIdentity:
 
     #: None on an instance built without ``__init__``, like an unnamed identity.
     app_name: Optional[str] = None
+
+    #: True when a named application reads the shared file because it has no
+    #: file of its own yet
+    uses_shared_fallback = False
+
+    #: True from the move to an own file until its first save
+    _announce_own_file = False
 
     def __init__(self, identity_file: Optional[str] = None,
                  app_name: Optional[str] = None,
@@ -51,7 +63,8 @@ class NodeIdentity:
                 ``hivemind-client set-identity`` keeps working after the
                 application names itself. Pass ``False`` for a write that
                 must land in the application's own file. The shared file is
-                never created by this path.
+                never created by this path. ``save()`` and ``create_keys()``
+                give the application its own file, with the shared values.
 
         Raises:
             ValueError: ``app_name`` is not one plain path segment, or both
@@ -65,9 +78,6 @@ class NodeIdentity:
                                  f"start with a letter or digit, and be at most 64 "
                                  f"characters: {app_name!r}")
         self.app_name = app_name
-        #: True when a named application reads the shared file because it has
-        #: no file of its own yet
-        self.uses_shared_fallback = False
         # an empty store is falsy, so test explicitly: a caller that passes
         # its own (still empty) file must not silently get the default one
         if identity_file is None:
@@ -117,6 +127,13 @@ class NodeIdentity:
                         f"'hivemind-client --shared set-identity ...'")
         self.IDENTITY_FILE = identity_file
         self._assert_identity_readable()
+        self._note_shared_values()
+
+    def _note_shared_values(self) -> None:
+        """Remember what an application read from the shared file."""
+        if self.uses_shared_fallback:
+            self._shared_noise_key = self.noise_key
+            self._loaded = deepcopy(dict(self.IDENTITY_FILE))
 
     def _assert_identity_readable(self):
         """Refuse to start with an identity file that exists but did not load.
@@ -201,7 +218,7 @@ class NodeIdentity:
         if not stored:
             return join(base, default_name)
         if not isabs(stored):
-            return join(base, stored)
+            return normpath(join(base, stored))
         if isfile(stored):
             return stored
         # honour it when it could still be created: walk up to the nearest
@@ -256,6 +273,10 @@ class NodeIdentity:
     @access_key.setter
     def access_key(self, val: str):
         """Set the access key for the node."""
+        noise_key = self.IDENTITY_FILE.get("noise_key") or ""
+        if val != self.access_key and noise_key.startswith(pardir):
+            # that Noise key belongs to the access key of the shared identity
+            self.IDENTITY_FILE.pop("noise_key")
         self.IDENTITY_FILE["access_key"] = val
 
     @property
@@ -342,8 +363,7 @@ class NodeIdentity:
         """
         keys = self.pinned_noise_keys
         keys[node_id] = pubkey
-        self.IDENTITY_FILE["pinned_noise_keys"] = keys
-        self.save()
+        self._save_pins(keys)
 
     def forget_noise_key(self, node_id: str) -> bool:
         """Drop the pinned Noise static key for a node id.
@@ -362,9 +382,20 @@ class NodeIdentity:
         if node_id not in keys:
             return False
         keys.pop(node_id)
-        self.IDENTITY_FILE["pinned_noise_keys"] = keys
-        self.save()
+        self._save_pins(keys)
         return True
+
+    def _save_pins(self, keys: Dict[str, str]) -> None:
+        self.IDENTITY_FILE["pinned_noise_keys"] = keys
+        if not self.uses_shared_fallback:
+            self.save()
+            return
+        # A pin belongs to the server, so it stays in the shared file. The
+        # unsaved changes of this application must not go there with it.
+        shared = JsonStorage(self.IDENTITY_FILE.path)
+        shared["pinned_noise_keys"] = keys
+        shared.store()
+        self._loaded["pinned_noise_keys"] = dict(keys)
 
     @property
     def trusted_keys(self) -> Dict[str, str]:
@@ -451,6 +482,8 @@ class NodeIdentity:
         """
         Save the current node identity to the identity file.
 
+        An application that reads the shared file gets its own file.
+
         Raises:
             ValueError: this identity has no ``app_name`` and no shared file
                 exists. Creating one here is what HIVEMIND-CRYPTO-1 §2
@@ -458,7 +491,65 @@ class NodeIdentity:
                 credentials were stored.
         """
         self._refuse_if_it_would_create_the_shared_file("create")
+        self._leave_shared_file()
         self.IDENTITY_FILE.store()
+        if self._announce_own_file:
+            self._announce_own_file = False
+            LOG.warning(
+                f"{self.app_name!r} now has its own identity in "
+                f"{self.IDENTITY_FILE.path}. A change of the shared identity no "
+                f"longer reaches it: change it with "
+                f"'hivemind-client --app {self.app_name} set-identity ...'")
+
+    def _leave_shared_file(self) -> None:
+        """Move an application that reads the shared file to its own file.
+
+        The unsaved changes move too. When the application got its own file in
+        the meantime, that file is newer than the shared values of this object
+        and only the changes go there.
+        """
+        if not self.uses_shared_fallback:
+            return
+        shared, loaded = self.IDENTITY_FILE, self._loaded
+        changed = [field for field in {**loaded, **shared}
+                   if shared.get(field) != loaded.get(field)]
+        private_key = self.private_key
+        own = NodeIdentity(app_name=self.app_name, shared_fallback=False)
+        if isfile(own.IDENTITY_FILE.path):
+            if "access_key" in changed:
+                own.access_key = shared.get("access_key")
+            for field in changed:
+                if field in shared:
+                    own.IDENTITY_FILE[field] = shared[field]
+                else:
+                    own.IDENTITY_FILE.pop(field, None)
+        else:
+            own.IDENTITY_FILE.update(shared)
+            if "noise_key" not in changed:
+                own.IDENTITY_FILE.pop("noise_key", None)
+                if "access_key" not in changed:
+                    # a server accepts one Noise key for each access key
+                    own.noise_key = own._portable(self._shared_noise_key)
+            if isfile(private_key):
+                # a copy: new keys for the shared identity replace that file
+                with open(private_key, "rb") as source:
+                    export_RSA_key(source.read(), join(
+                        dirname(own.IDENTITY_FILE.path), _RSA_KEY_NAME))
+                own.private_key = _RSA_KEY_NAME
+            self._announce_own_file = True
+        self.IDENTITY_FILE = own.IDENTITY_FILE
+        self.uses_shared_fallback = False
+
+    def _portable(self, key_path: str) -> str:
+        """``key_path`` from the folder of this identity, if it is near it.
+
+        The folders of the applications are in the shared folder, so a copy
+        of that folder keeps the path right.
+        """
+        base = dirname(self.IDENTITY_FILE.path)
+        if commonpath([key_path, dirname(base)]) != dirname(base):
+            return key_path
+        return relpath(key_path, base)
 
     def _refuse_if_it_would_create_the_shared_file(self, verb: str) -> None:
         """Refuse a write that would put this node in the shared location.
@@ -483,6 +574,7 @@ class NodeIdentity:
         Reload the node identity from the identity file.
         """
         self.IDENTITY_FILE.reload()
+        self._note_shared_values()
 
     def _copy_from(self, other: "NodeIdentity") -> None:
         """Take over all that ``other`` needs to connect, but not its RSA pair.
@@ -516,12 +608,12 @@ class NodeIdentity:
         """
         self._refuse_if_it_would_create_the_shared_file(
             "write a private key beside")
+        self._leave_shared_file()
         pub, secret = create_RSA_key()
-        key_name = "HiveMindComs.pem"
-        export_RSA_key(secret, join(dirname(self.IDENTITY_FILE.path), key_name))
+        export_RSA_key(secret, join(dirname(self.IDENTITY_FILE.path), _RSA_KEY_NAME))
         # recorded relative to the identity file: an absolute path here is what
         # makes an identity unusable once the file moves to another user's home
-        self.private_key = key_name
+        self.private_key = _RSA_KEY_NAME
         self.public_key = pub
 
 

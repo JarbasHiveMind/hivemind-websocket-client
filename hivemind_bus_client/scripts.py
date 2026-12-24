@@ -438,8 +438,9 @@ def _keep_shared_credentials(identity: NodeIdentity, key: str = "") -> None:
         raise click.ClickException(
             f"{current.app_name} uses the access key of the shared "
             f"{current.IDENTITY_FILE.path}, which has no Noise key yet. Connect "
-            f"one time first, or give {current.app_name} a new access key with "
-            f"'hivemind-client --app {current.app_name} set-identity --key'.") from None
+            f"one time first, or give {current.app_name} its own access key with "
+            f"'hivemind-client --app {current.app_name} set-identity --key <key> "
+            f"--password <password> --host <host>'.") from None
 
 
 @hmclient_cmds.command(help="recreate the private RSA key for inter-node communication", name="reset-pgp")
