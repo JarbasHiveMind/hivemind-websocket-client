@@ -44,11 +44,22 @@ bus {'utterance': 'hello'}
 
 ## Steps
 
-1. Send an OVOS message to the server with `client.emit_mycroft(Message(...))`. The client wraps it in a `BUS` envelope and adds the session and the site to its context.
+1. Send an OVOS message to the server with `client.emit_mycroft(Message(...))`. The client wraps it in a `BUS` envelope and adds the session and the site to its context. See [Session state](#session-state).
 2. To route a message through the hive, wrap a `BUS` envelope in a routing type: `HiveMessage(HiveMessageType.ESCALATE, HiveMessage(HiveMessageType.BUS, message))`. Send it with `client.emit(...)`.
 3. Set `target_site_id` on the outer envelope of a `BROADCAST`, `PROPAGATE` or `ESCALATE`. A node delivers the inner `BUS` message to its bus only when its site matches `target_site_id`. When it is not set, no node delivers it.
 4. Listen with `client.on(HiveMessageType.X, handler)` for envelopes, or `client.on_mycroft("speak", handler)` for OVOS messages inside `BUS`.
 5. Wait for one answer with `wait_for_message`, `wait_for_payload`, `wait_for_mycroft`, `wait_for_response` or `wait_for_payload_response`. Each takes a `timeout` in seconds (default 3) and returns `None` when it runs out.
+
+## Session state
+
+The server stores nothing between two messages of a client. The client keeps the state of its session and sends it back:
+
+1. Each `BUS` message from the server with the `session_id` of this client replaces the stored state.
+2. The next message that you send without a session gets the stored state.
+
+The stored state has the active persona (`persona_id`), the skill that waits for an answer (`response_mode`), the active skills (`active_handlers`, `converse_handlers`) and the context of the conversation (`intent_context`). When the server returns a session without one of these fields, the client forgets that field. So a persona stays active until the user or the server ends it.
+
+A session that you put in the context of a message stays as it is, and the client adds only a missing `session_id` or `site_id`. A program with more than one conversation, for example a chat bridge with one session for each room, must therefore store the returned session of each conversation and send it back itself.
 
 ## Message types
 

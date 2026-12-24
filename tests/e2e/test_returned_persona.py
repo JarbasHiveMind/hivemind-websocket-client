@@ -114,21 +114,35 @@ def satellites(request, tmp_path):
         builder.stop_all()
 
 
-def _answer(satellite, question, text, persona_id=None):
-    """The skill answers ``question`` and leaves ``persona_id`` in the session."""
+def _answer(satellite, question, text, **state):
+    """The skill answers ``question`` and leaves only ``state`` in the session."""
     reply = question.reply("speak", {"utterance": text})
-    reply.context["session"].pop("persona_id", None)
-    if persona_id:
-        reply.context["session"]["persona_id"] = persona_id
+    session = reply.context["session"]
+    for field in ("persona_id", "response_mode"):
+        session.pop(field, None)
+    session.update(state)
     satellite.master.emit_on_bus(reply)
     _wait_for(lambda: text in satellite.heard)
+
+
+@pytest.mark.parametrize("satellites", ["sync", "async", "http"], indirect=True)
+def test_the_answer_to_a_question_reaches_the_skill_that_asked(satellites):
+    kitchen, bedroom = satellites
+    waiting = {"skill_id": "ask.skill", "expires_at": time.time() + 300}
+    _answer(kitchen, kitchen.say("ask me"), "what is your name", response_mode=waiting)
+
+    answer = kitchen.say("Miro")
+    assert answer.context["session"].get("response_mode") == waiting
+    assert "response_mode" not in bedroom.say("Ana").context["session"]
+
+    _answer(kitchen, answer, "hello Miro")
+    assert "response_mode" not in kitchen.say("what now").context["session"]
 
 
 def _persona(message):
     return message.context["session"].get("persona_id")
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#435")
 @pytest.mark.parametrize("satellites", ["sync", "async", "http"], indirect=True)
 def test_a_summoned_persona_stays_until_the_release(satellites):
     kitchen, bedroom = satellites
@@ -144,7 +158,6 @@ def test_a_summoned_persona_stays_until_the_release(satellites):
     assert _persona(kitchen.say("is anybody there")) is None
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#435")
 @pytest.mark.parametrize("satellites", ["sync"], indirect=True)
 def test_a_satellite_that_returns_keeps_its_persona(satellites):
     kitchen, _ = satellites

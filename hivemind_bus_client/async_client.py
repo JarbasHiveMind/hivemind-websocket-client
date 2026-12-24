@@ -50,6 +50,7 @@ from hivemind_bus_client.encryption import (SupportedCiphers,
                                             encrypt_bin, hybrid_encrypt)
 from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
 from hivemind_bus_client.noise import NoiseTransportFailed
+from hivemind_bus_client.returned_session import ReturnedSession
 from hivemind_bus_client.exceptions import HandshakeNotComplete, MetadataTooLarge
 from hivemind_bus_client.keepalive import websocket_keepalive_options
 from hivemind_bus_client.message import HiveMessage, HiveMessageType, shape_error
@@ -126,7 +127,7 @@ class AsyncHivePayloadWaiter(AsyncHiveMessageWaiter):
             super()._handler(message)
 
 
-class AsyncHiveMessageBusClient:
+class AsyncHiveMessageBusClient(ReturnedSession):
     """asyncio-native HiveMind bus client.
 
     Parameters mirror the sync :class:`HiveMessageBusClient`. The connect
@@ -762,8 +763,10 @@ class AsyncHiveMessageBusClient:
         # A bound HiveMindSlaveProtocol delivers BUS through handle_bus on the
         # bus given to connect(). Emit directly only when that is not this bus,
         # or every frame reaches internal_bus twice (issue #251).
-        if message.msg_type == HiveMessageType.BUS and not self._protocol_delivers_bus():
-            self.internal_bus.emit(message.payload)
+        if message.msg_type == HiveMessageType.BUS:
+            self._keep_returned_session(message.payload)
+            if not self._protocol_delivers_bus():
+                self.internal_bus.emit(message.payload)
         self.emitter.emit(message.msg_type, message)
 
     def _protocol_delivers_bus(self) -> bool:
@@ -827,11 +830,7 @@ class AsyncHiveMessageBusClient:
                 ctx.setdefault("source", self.useragent)
                 ctx.setdefault("platform", self.useragent)
                 ctx.setdefault("destination", "HiveMind")
-                ctx.setdefault("session", {})
-                if not ctx["session"].get("session_id"):
-                    ctx["session"]["session_id"] = self.session_id
-                if not ctx["session"].get("site_id"):
-                    ctx["session"]["site_id"] = self.site_id
+                self._add_session(ctx)
                 message.payload = payload
                 # also surface to internal-bus subscribers, except when the
                 # slave protocol would read the message there and send it again

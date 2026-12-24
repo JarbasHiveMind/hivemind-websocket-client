@@ -21,6 +21,7 @@ from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
 from hivemind_bus_client.message import (HiveMessage, HiveMessageType, shape_error,
                                          HiveMindBinaryPayloadType)
 from hivemind_bus_client.protocol import HiveMindSlaveProtocol
+from hivemind_bus_client.returned_session import ReturnedSession
 from hivemind_bus_client.serialization import (BINARY_ENCODABLE_TYPES,
                                                get_bitstring, decode_bitstring,
                                                is_handshake_frame)
@@ -39,7 +40,7 @@ HTTP_TIMEOUT = 30
 DEFAULT_HANDSHAKE_MAX_RETRIES = 5
 
 
-class HiveMindHTTPClient(threading.Thread):
+class HiveMindHTTPClient(ReturnedSession, threading.Thread):
     """
     A client for the HiveMind HTTP server protocol.
     """
@@ -393,6 +394,8 @@ class HiveMindHTTPClient(threading.Thread):
             LOG.warning(f"dropping a {message.msg_type} message: {reason}")
             return
         LOG.debug(f"received HiveMind message: {message}")
+        if message.msg_type == HiveMessageType.BUS:
+            self._keep_returned_session(message.payload)
         # HiveMindSlaveProtocol.bind() registers its handlers through on(),
         # so they run from _handlers below; calling them here as well handled
         # every frame twice, and a second handle_handshake re-entered the
@@ -522,12 +525,7 @@ class HiveMindHTTPClient(threading.Thread):
                 ctxt["platform"] = self.useragent
             if "destination" not in message.payload.context:
                 ctxt["destination"] = "HiveMind"
-            if "session" not in ctxt:
-                ctxt["session"] = {}
-            if not ctxt["session"].get("session_id"):
-                ctxt["session"]["session_id"] = self.session_id
-            if not ctxt["session"].get("site_id"):
-                ctxt["session"]["site_id"] = self.site_id
+            self._add_session(ctxt)
             payload = message.payload
             payload.context = ctxt
             # the payload is a view: only an assignment reaches the frame
