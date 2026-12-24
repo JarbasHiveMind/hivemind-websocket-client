@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.22a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.22a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.21a1...1.3.22a1)
+
+**Merged pull requests:**
+
+- fix: let a slow device connect [\#400](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/400) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.21a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.21a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.20a2...1.3.21a1)
@@ -283,10 +291,6 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.15a1...1.3.0a1)
 
-**Merged pull requests:**
-
-- feat: NodeIdentity with no app\_name never creates the shared file [\#295](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/295) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.2.15a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.15a1) (2026-11-27)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.14a1...1.2.15a1)
@@ -346,10 +350,6 @@
 ## [1.2.9a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.9a1) (2026-09-26)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.8a1...1.2.9a1)
-
-**Merged pull requests:**
-
-- fix: a 1008 on an established session is not a credential refusal [\#294](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/294) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.8a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.8a1) (2026-09-26)
 
