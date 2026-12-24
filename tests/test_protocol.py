@@ -391,10 +391,11 @@ class TestHandleQuery:
 
 
 def _make_cascade_msg(utterance: str = "hello") -> HiveMessage:
-    """Helper to build a CASCADE(BUS) message."""
+    """Helper to build a CASCADE(BUS) answer."""
     inner = HiveMessage(HiveMessageType.BUS,
                         {"type": "speak", "data": {"utterance": utterance}, "context": {}})
-    return HiveMessage(HiveMessageType.CASCADE, payload=inner)
+    return HiveMessage(HiveMessageType.CASCADE, payload=inner,
+                       metadata={"is_response": True})
 
 
 class TestCascadeAggregator:
@@ -546,7 +547,8 @@ class TestHandleCascade:
         """CASCADE with a non-BUS inner payload is ignored."""
         proto = self._make_protocol_with_bus()
         inner = HiveMessage(HiveMessageType.PING, {"flood_id": "x"})
-        cascade_msg = HiveMessage(HiveMessageType.CASCADE, payload=inner)
+        cascade_msg = HiveMessage(HiveMessageType.CASCADE, payload=inner,
+                                  metadata={"is_response": True})
 
         proto.handle_cascade(cascade_msg)
 
