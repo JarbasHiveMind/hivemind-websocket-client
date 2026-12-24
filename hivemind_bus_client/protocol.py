@@ -610,10 +610,15 @@ class HiveMindSlaveProtocol:
         if self.identity.app_name:
             command += f" --app {self.identity.app_name}"
         command += " forget-server"
-        if (getattr(self.hm, "config", None) is None
-                or not self.identity.get_pinned_noise_key(self._noise_pin_id)):
+        cfg = getattr(self.hm, "config", None)
+        if cfg is None or not self.identity.get_pinned_noise_key(self._noise_pin_id):
             # the pin is under node_id, where a host and port cannot find it
-            command += f" --pinned-key {self._pinned_server_key()}"
+            return f"{command} --pinned-key {self._pinned_server_key()}"
+        # forget-server takes the address of the identity, which is not always
+        # the address of this client
+        host = (self.identity.default_master or "").replace("ws://", "").replace("wss://", "")
+        if self._noise_pin_id != f"{host}:{self.identity.default_port or 5678}":
+            command += f" --host {cfg.host} --port {cfg.port}"
         return command
 
     def _emit(self, message: HiveMessage):
@@ -639,8 +644,9 @@ class HiveMindSlaveProtocol:
         Per HIVEMIND-WIRE-1 §2 both peers operate at the highest version both
         support: the server advertises ``max_protocol_version`` >= 3 together
         with its Noise ``patterns``/``suites``, and this client must support
-        protocol v3 (noise primitive available + shared password set). Any
-        other combination falls back to the legacy (v2 and below) handshake.
+        protocol v3 (noise primitive available + shared password set). With
+        any other combination, a client that has a pin for the server refuses
+        it, and a client with no pin starts the legacy (v2) handshake.
         """
         # The password belongs to this LINK, not to the node. A relay reaches
         # its master with credentials the master issued it, while its own
@@ -699,7 +705,7 @@ class HiveMindSlaveProtocol:
                                          noise_params.get("suites") or [],
                                          pinned)
         if selection is None:
-            LOG.warning("no mutual Noise pattern/suite, falling back to legacy handshake")
+            LOG.warning("no mutual Noise pattern/suite")
             self._legacy_start_handshake(server_payload)
             return
         pattern, suite = selection
@@ -1183,8 +1189,8 @@ class HiveMindSlaveProtocol:
             self._server_handshake_payload = dict(message.payload)
 
             # protocol v3 negotiation (HIVEMIND-WIRE-1 §2): both peers
-            # v3-capable -> Noise handshake; otherwise fall through to the
-            # legacy (v2) handshake below, unchanged
+            # v3-capable -> Noise handshake; otherwise the pin check below
+            # comes before the legacy (v2) handshake
             if self._should_use_noise(self._server_handshake_payload):
                 self.start_noise_handshake(self._server_handshake_payload)
                 return

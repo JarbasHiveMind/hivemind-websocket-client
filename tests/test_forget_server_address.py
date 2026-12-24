@@ -65,8 +65,6 @@ both_clients = pytest.mark.parametrize(
 both_refusals = pytest.mark.parametrize("refusal", [_changed_key, _no_noise])
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#357")
 @both_clients
 @both_refusals
 @pytest.mark.parametrize("default_master, default_port, host, port", [
