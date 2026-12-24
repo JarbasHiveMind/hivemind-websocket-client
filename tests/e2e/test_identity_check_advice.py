@@ -119,7 +119,8 @@ def test_a_refused_access_key_keeps_the_key_advice(identity):
     assert KEY_ADVICE in result.output
 
 
-def test_a_stale_cached_psk_is_not_reported_as_a_wrong_password(tmp_path, identity):
+def test_a_stale_cached_psk_is_not_reported_as_a_wrong_password(
+        tmp_path, identity, monkeypatch):
     """A cached PSK of an earlier password fails one handshake. The next one
     derives the PSK from the stored password, and that one counts."""
     assert _run_test_identity(identity).exit_code == 0
@@ -127,6 +128,7 @@ def test_a_stale_cached_psk_is_not_reported_as_a_wrong_password(tmp_path, identi
     cache_file = tmp_path / "node_psks.json"
     good_cache = json.loads(cache_file.read_text())
     cache_file.write_text(json.dumps({entry: "01" * 32 for entry in good_cache}))
+    monkeypatch.setattr(noise, "_derived_psks", {})  # as in a new process
 
     result = _run_test_identity(identity)
 
@@ -250,31 +252,129 @@ def test_a_new_connect_forgets_the_wrong_password_of_the_last_one(master, identi
         client.close()
 
 
-def _async_connect(identity, max_retries):
+def _async_connect(identity, max_retries=None, events=None):
+    """Connect and close. ``events`` gets each "open" and "close" of connect()."""
+    events = [] if events is None else events
+
     async def connect():
         client = AsyncHiveMessageBusClient(identity=identity)
+        for event in ("open", "close"):
+            client.emitter.on(event, lambda *_, name=event: events.append(name))
         try:
             await client.connect(FakeBus(), handshake_max_retries=max_retries)
+            return client.protocol._noise_pattern
         finally:
+            client.emitter.remove_all_listeners("close")
             await client.close()
 
-    asyncio.run(asyncio.wait_for(connect(), 60))
+    return asyncio.run(asyncio.wait_for(connect(), 60))
+
+
+def _sync_error(identity, max_retries):
+    client = HiveMessageBusClient(identity=identity)
+    try:
+        with pytest.raises(ConnectionRefusedError) as error:
+            client.connect(FakeBus(), handshake_max_retries=max_retries)
+        return str(error.value)
+    finally:
+        client.close()
 
 
 @pytest.mark.parametrize("max_retries", [0, 1, 4])
 def test_the_async_client_names_a_wrong_password_as_the_sync_client_does(
         identity, max_retries):
     identity.password = WRONG_PASSWORD
-    client = HiveMessageBusClient(identity=identity)
-    try:
-        with pytest.raises(ConnectionRefusedError) as sync_error:
-            client.connect(FakeBus(), handshake_max_retries=max_retries)
-    finally:
-        client.close()
+    sync_error = _sync_error(identity, max_retries)
     with pytest.raises(ConnectionRefusedError) as async_error:
         _async_connect(identity, max_retries)
     assert "the password is wrong" in str(async_error.value)
-    assert str(async_error.value) == str(sync_error.value)
+    assert str(async_error.value) == sync_error
+
+
+@pytest.fixture
+def paired(identity):
+    """The identity after its first connection: it starts with KKpsk0."""
+    assert _async_connect(identity) == "XXpsk2"
+    assert _async_connect(identity) == "KKpsk0"
+    return identity
+
+
+@pytest.mark.parametrize("max_retries", [0, 4, None])
+def test_a_paired_async_client_names_a_wrong_password(tmp_path, paired, max_retries):
+    paired.password = WRONG_PASSWORD
+    paired.save()
+    (tmp_path / "node_psks.json").unlink()
+    events = []
+    with pytest.raises(ConnectionRefusedError) as async_error:
+        _async_connect(paired, max_retries, events)
+    assert "the password is wrong" in str(async_error.value)
+    # the close between the two attempts is not the end of the connection
+    assert events == ["open", "open", "close"]
+    (tmp_path / "node_psks.json").unlink(missing_ok=True)
+    assert str(async_error.value) == _sync_error(paired, 4)
+
+
+# X25519 accepts the first key and refuses the second one before message 1
+@pytest.mark.parametrize("pinned", [OTHER_HUB_KEY, "00" * 32], ids=["valid", "invalid"])
+@pytest.mark.parametrize("max_retries", [0, None])
+def test_a_paired_async_client_refuses_another_server_key(paired, pinned, max_retries):
+    paired.pin_noise_key(_pin_id(paired), pinned)
+    events = []
+    with pytest.raises(ConnectionRefusedError) as async_error:
+        _async_connect(paired, max_retries, events)
+    assert "hivemind-client forget-server" in str(async_error.value)
+    assert events.count("open") == 2
+    assert paired.get_pinned_noise_key(_pin_id(paired)) == pinned
+    assert str(async_error.value) == _sync_error(paired, 4)
+
+
+def test_a_paired_async_client_gets_a_session_after_a_stale_psk(
+        tmp_path, paired, monkeypatch):
+    cache_file = tmp_path / "node_psks.json"
+    good_cache = json.loads(cache_file.read_text())
+    cache_file.write_text(json.dumps({entry: "01" * 32 for entry in good_cache}))
+    monkeypatch.setattr(noise, "_derived_psks", {})  # as in a new process
+    events = []
+    assert _async_connect(paired, 0, events) == "XXpsk2"
+    assert events == ["open", "open"]
+    assert json.loads(cache_file.read_text()) == good_cache
+
+
+def test_a_paired_async_client_names_the_lockout_of_the_server(paired):
+    """The server refuses an access key after some failed handshakes."""
+    paired.password = WRONG_PASSWORD
+    for _ in range(8):
+        with pytest.raises(ConnectionRefusedError) as error:
+            _async_connect(paired)
+        if "too many failed handshakes" in str(error.value):
+            break
+    paired.password = PASSWORD
+    with pytest.raises(ConnectionRefusedError, match="too many failed handshakes"):
+        _async_connect(paired)
+
+
+def test_a_close_during_the_first_attempt_opens_no_second_connection(paired):
+    """The application closes the client after the server ended KKpsk0."""
+    paired.pin_noise_key(_pin_id(paired), OTHER_HUB_KEY)
+    opened = []
+
+    async def connect():
+        client = AsyncHiveMessageBusClient(identity=paired)
+        client.emitter.on("open", lambda: opened.append(1))
+        ask = client._ask_for_the_retry
+
+        def ask_and_close():
+            closing.append(asyncio.ensure_future(client.close()))
+            return ask()
+
+        closing = []
+        client._ask_for_the_retry = ask_and_close
+        with pytest.raises(RuntimeError, match="timed out"):
+            await client.connect(FakeBus(), handshake_max_retries=0)
+        await asyncio.gather(*closing)
+
+    asyncio.run(asyncio.wait_for(connect(), 60))
+    assert opened == [1]
 
 
 def test_the_async_client_connects_again_after_a_wrong_password(identity):

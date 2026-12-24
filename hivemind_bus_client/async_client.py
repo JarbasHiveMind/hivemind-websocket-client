@@ -231,6 +231,10 @@ class AsyncHiveMessageBusClient:
         # client's ``_auth_rejected``.
         self._auth_rejected: Optional[str] = None
         self._auth_rejected_event = asyncio.Event()
+        # A failed KKpsk0 asks the running wait_for_handshake() for one more
+        # connection.
+        self._kk_retry_event = asyncio.Event()
+        self._handshake_waits = 0
         # Serializes connect/close so a re-connect cannot orphan the previous
         # websocket and receive task.
         self._lifecycle_lock = asyncio.Lock()
@@ -363,19 +367,6 @@ class AsyncHiveMessageBusClient:
         if previous is not None and previous is not self.protocol:
             previous.unbind()
 
-        endpoint = self.config
-        url = self.build_url(
-            key=self.key, host=endpoint.host, port=endpoint.port,
-            useragent=self.useragent, ssl=endpoint.ssl,
-        )
-        LOG.info(f"Connecting to HiveMind: {url}")
-
-        ssl_ctx = None
-        if endpoint.ssl and self.allow_self_signed:
-            ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-            ssl_ctx.check_hostname = False
-            ssl_ctx.verify_mode = ssl.CERT_NONE
-
         async with self._lifecycle_lock:
             # A re-connect (or a connect after an unclosed drop) must not leave
             # the previous websocket and receive task running: tear them down
@@ -391,20 +382,61 @@ class AsyncHiveMessageBusClient:
             await self._teardown_transport()
             self._auth_rejected = None
             self._auth_rejected_event.clear()
-            self._ws = await websockets.connect(
-                url, ssl=ssl_ctx, **self._websocket_keepalive_options()
-            )
-            self._refused_cleartext = False
-            if self.protocol is not None:
-                self.protocol.connection_opened()
-            self.connected_event.set()
-            self.emitter.emit("open")
-            self._receive_task = asyncio.create_task(self._receive_loop())
+            self._kk_retry_event.clear()
+            await self._open_transport()
 
         # Bind protocol — its bind() registers handlers on the emitter and
         # may emit the handshake start.
         self.protocol.bind(bus)
         await self.wait_for_handshake(max_retries=handshake_max_retries)
+
+    async def _open_transport(self):
+        """Open the websocket and read it. The caller holds the lifecycle lock."""
+        endpoint = self.config
+        url = self.build_url(
+            key=self.key, host=endpoint.host, port=endpoint.port,
+            useragent=self.useragent, ssl=endpoint.ssl,
+        )
+        LOG.info(f"Connecting to HiveMind: {url}")
+
+        ssl_ctx = None
+        if endpoint.ssl and self.allow_self_signed:
+            ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            ssl_ctx.check_hostname = False
+            ssl_ctx.verify_mode = ssl.CERT_NONE
+
+        self._ws = await websockets.connect(
+            url, ssl=ssl_ctx, **self._websocket_keepalive_options()
+        )
+        self._refused_cleartext = False
+        if self.protocol is not None:
+            self.protocol.connection_opened()
+        self.connected_event.set()
+        self.emitter.emit("open")
+        self._receive_task = asyncio.create_task(self._receive_loop())
+
+    def _ask_for_the_retry(self) -> bool:
+        """True when a running wait_for_handshake() opens the next connection.
+
+        A ``KKpsk0`` failed, and ``XXpsk2`` on a new connection tells why.
+        """
+        if (not self._handshake_waits or self.protocol is None
+                or not self.protocol.kk_attempt_failed()):
+            return False
+        self._kk_retry_event.set()
+        return True
+
+    async def _retry_after_kk(self):
+        async with self._lifecycle_lock:
+            if not self._kk_retry_event.is_set():
+                return  # another task closed the client or connected again
+            self._kk_retry_event.clear()
+            self.protocol.reset_connection_state()  # selects XXpsk2
+            await self._teardown_transport()
+            # close_connection() took them off the bus
+            self.protocol.release_bus()
+            self.protocol.internal_protocol.register_bus_handlers()
+            await self._open_transport()
 
     async def _teardown_transport(self):
         """Cancel the receive task and close the websocket, nulling both.
@@ -433,9 +465,12 @@ class AsyncHiveMessageBusClient:
 
         Counterpart of :meth:`HiveMessageBusClient.close_connection`. The
         async client has no reconnect loop of its own — the caller drives
-        ``connect()`` — so this is the same as :meth:`close`.
+        ``connect()`` — so this is the same as :meth:`close`, except for a
+        failed ``KKpsk0`` during ``connect()``, which gets its ``XXpsk2``.
         """
-        await self.close()
+        await self._close()
+        if not self._ask_for_the_retry():
+            self.emitter.emit("close")
 
     def latch_refusal(self, reason: str) -> None:
         """Record a refusal that no retry can fix, and wake the waiter.
@@ -454,11 +489,16 @@ class AsyncHiveMessageBusClient:
 
     async def close(self):
         """Cleanly close the WebSocket and stop the receive loop."""
+        await self._close()
+        self.emitter.emit("close")
+
+    async def _close(self):
         async with self._lifecycle_lock:
             self.handshake_event.clear()
             self.crypto_key = None
             self.noise_transport = None
             self.connected_event.clear()
+            self._kk_retry_event.clear()
             if self.protocol is not None:
                 # the sync client does this in _clear_connection_state: a
                 # protocol reused across connections must not carry the
@@ -466,7 +506,6 @@ class AsyncHiveMessageBusClient:
                 self.protocol.reset_connection_state()
                 self.protocol.release_bus()
             await self._teardown_transport()
-        self.emitter.emit("close")
 
     def on_receive_thread(self) -> bool:
         """True: the event loop that sends also reads the socket."""
@@ -476,24 +515,34 @@ class AsyncHiveMessageBusClient:
         """Wait until the HiveMind handshake state machine reports success.
 
         Mirrors the sync client's retry loop, using asyncio sleeps. The
-        default is to keep waiting through reconnects forever.
+        default is to keep waiting forever. A failed ``KKpsk0`` gets one more
+        connection, with ``XXpsk2``.
+
+        Raises:
+            ConnectionRefusedError: the password or the access key is wrong,
+                or the server key is not the pinned key. This client does not
+                connect again by itself, so this ends a wait with no limit too.
+            RuntimeError: no handshake after ``max_retries`` retries.
         """
+        self._handshake_waits += 1
+        try:
+            await self._wait_for_handshake(timeout, max_retries)
+        finally:
+            self._handshake_waits -= 1
+
+    async def _wait_for_handshake(self, timeout: float, max_retries: Optional[int]):
         attempts = 0
         while not self.handshake_event.is_set():
-            handshake_wait = asyncio.ensure_future(self.handshake_event.wait())
-            auth_wait = asyncio.ensure_future(self._auth_rejected_event.wait())
+            waits = [asyncio.ensure_future(event.wait()) for event in (
+                self.handshake_event, self._auth_rejected_event, self._kk_retry_event)]
             try:
-                await asyncio.wait(
-                    {handshake_wait, auth_wait},
-                    timeout=timeout,
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
+                await asyncio.wait(waits, timeout=timeout,
+                                   return_when=asyncio.FIRST_COMPLETED)
             finally:
-                for pending in (handshake_wait, auth_wait):
+                for pending in waits:
                     pending.cancel()
-            if (max_retries is not None and self.protocol is not None
-                    and self.protocol._noise_auth_failure):
-                # as in the sync client: a bounded caller needs the cause
+            if self.protocol is not None and self.protocol._noise_auth_failure:
+                # as in the sync client: the caller needs the cause
                 raise ConnectionRefusedError(self.protocol._noise_auth_failure)
             if self._auth_rejected:
                 # no number of retries fixes a wrong key or password
@@ -502,6 +551,9 @@ class AsyncHiveMessageBusClient:
                 )
             if self.handshake_event.is_set():
                 return
+            if self._kk_retry_event.is_set():
+                await self._retry_after_kk()
+                continue
             if self.protocol is not None and self.protocol.deriving_key:
                 continue  # a slow device is not a server without an answer
             if max_retries is not None and attempts >= max_retries:
@@ -554,9 +606,9 @@ class AsyncHiveMessageBusClient:
             kk_retry = protocol is not None and protocol.kk_attempt_failed()
             if kk_retry:
                 # A KKpsk0 the server could not complete: the protocol keeps
-                # the pinned key and the next connect() retries with XXpsk2.
+                # the pinned key, and _retry_after_kk() uses XXpsk2.
                 LOG.warning("HiveMind closed a failed KKpsk0 handshake; "
-                            "the next connect uses XXpsk2")
+                            "the next connection uses XXpsk2")
             if (close_code == self.AUTH_REJECTED_CLOSE_CODE and not kk_retry
                     and session_was_established):
                 # 1008 on an ESTABLISHED session is not a credential refusal.
@@ -592,7 +644,8 @@ class AsyncHiveMessageBusClient:
                     self.emitter.emit("auth_rejected", self._auth_rejected)
                 except Exception:  # noqa: BLE001
                     LOG.exception("failed to emit auth_rejected")
-            self.emitter.emit("close")
+            if not self._ask_for_the_retry():
+                self.emitter.emit("close")
         except asyncio.CancelledError:
             raise
         except Exception:
