@@ -182,8 +182,10 @@ CLIENT_KEY_REFUSED = "contradicts the pinned key"
 class _Client(HiveMessageBusClient):
     """A client that knows why a connection ended.
 
-    It stops when the server gives a reason that a new connection cannot
-    change.
+    It stops when the server refuses it a second time and took nothing from it
+    in between. The reason can change from one refusal to the next: a server
+    can replace it with "invalid message", and the KKpsk0 and XXpsk2
+    handshakes fail with different reasons.
     """
 
     def __init__(self, *args, **kwargs):
@@ -192,7 +194,9 @@ class _Client(HiveMessageBusClient):
         self.close_code = None
         self.close_reason = ""
         self.refused = False
-        self._policy_close = None  # the reason, until the server answers
+        # of the closes with 1008, until the server answers
+        self._refusals = 0
+        self._refusal_reasons = []
         self._pong = None
         self._answer = Event()
         self._closed = Event()
@@ -214,13 +218,21 @@ class _Client(HiveMessageBusClient):
         code, reason = args[1:3] if len(args) > 2 else (None, None)
         self.close_code = code
         self.close_reason = reason or ""
-        if code == self.AUTH_REJECTED_CLOSE_CODE and reason:
-            self.refused = (CLIENT_KEY_REFUSED in reason
-                            or reason == self._policy_close)
-            self._policy_close = reason
+        if code == self.AUTH_REJECTED_CLOSE_CODE:
+            self._refusals += 1
+            if reason and reason not in self._refusal_reasons:
+                self._refusal_reasons.append(reason)
+            self.refused = (self._refusals > 1
+                            or CLIENT_KEY_REFUSED in self.close_reason)
         super().on_close(*args)
-        if self.refused and not self._auth_rejected:
-            self.latch_refusal(reason)
+        if code == self.AUTH_REJECTED_CLOSE_CODE and self._refusal_reasons:
+            reasons = "; ".join(self._refusal_reasons)
+            if self._auth_rejected:  # the library keeps the last reason only
+                self._auth_rejected = reasons
+            elif self.refused:
+                self.latch_refusal(reasons)
+        elif self.refused and not self._auth_rejected:
+            self.latch_refusal("the server gave no reason")
         self._closed.set()
         self._answer.set()
 
@@ -247,7 +259,8 @@ class _Client(HiveMessageBusClient):
                 return False
         if self._closed.wait(CLOSE_TIME):
             return False
-        self._policy_close = None
+        self._refusals = 0
+        self._refusal_reasons = []
         return True
 
 
@@ -266,15 +279,21 @@ def _refusal(reason: str) -> str:
     line = f"HiveMind refused this identity: {reason}"
     if "forget-server" in reason:
         return line
-    if "too many failed handshakes" in reason:
-        return (f"{line}. Check the password, then wait 60 seconds (the "
-                f"default of the server) before you try again.")
     if CLIENT_KEY_REFUSED in reason:
-        return (f"{line}. The server accepts only the identity that used this "
-                f"access key first. Use a new access key for this application, "
-                f"or run 'hivemind-core reset-noise-pin <client id>' on the "
-                f"server.")
-    return f"{line}. Check the access key and the password."
+        line += (". The server accepts only the identity that used this "
+                 "access key first. ")
+    else:
+        line += ". Check the access key and the password."
+        if "invalid api key" in reason or "the password is wrong" in reason:
+            return line
+        line += (" If another application uses this access key, the server "
+                 "accepts only that application. ")
+    line += ("Use a new access key for this application, or run "
+             "'hivemind-core reset-noise-pin <client id>' on the server.")
+    if "too many failed handshakes" in reason:
+        line += (" Then wait 60 seconds (the default of the server) before "
+                 "you try again.")
+    return line
 
 
 def _connected_node(key: str, password: str, host: str, port: int,
@@ -309,7 +328,7 @@ def _connected_node(key: str, password: str, host: str, port: int,
 
     def show_close():
         # 1008 ends an attempt with a wrong password too, and the client stops
-        # at the second one with the same reason
+        # at the second one
         if node.close_reason and node.close_code != node.AUTH_REJECTED_CLOSE_CODE:
             show(_lost(node.close_reason))
 
@@ -364,7 +383,7 @@ def _deliver(node: _Client, message: Message | HiveMessage) -> None:
         raise click.ClickException(_denial(denials[0].data))
     if not taken:
         if node.refused:
-            raise click.ClickException(_refusal(node.close_reason))
+            raise click.ClickException(_refusal(node._auth_rejected))
         raise click.ClickException("HiveMind did not confirm the message: " + (
             repr(node.close_reason) if node.close_reason else "no answer"))
 
@@ -541,11 +560,19 @@ def test_identity(timeout: float):
     # reconnect loop printed raw close frames - which reads as "the tool
     # froze" rather than "your key is wrong".
     retries = max(1, int(timeout // 5))
+    deadline = time.monotonic() + timeout
     connected = False
     refusal = None
     try:
         node.connect(FakeBus(), handshake_max_retries=retries)
         connected = node.server_answers()
+        # one refusal does not always name the cause, so wait for the second
+        while not connected and time.monotonic() < deadline:
+            try:
+                node.wait_for_handshake(max_retries=1)
+            except RuntimeError:
+                continue
+            connected = node.server_answers()
     except ConnectionRefusedError as error:
         connected = False
         refusal = str(error)
@@ -558,11 +585,10 @@ def test_identity(timeout: float):
         print("== Identity successfully connected to HiveMind!")
         return
 
-    reason = refusal or node._auth_rejected or node.close_reason
+    reason = refusal or node._auth_rejected or "; ".join(node._refusal_reasons)
     if reason:
         reason = reason.removeprefix("HiveMind refused this identity: ")
-        if ("forget-server" in reason or CLIENT_KEY_REFUSED in reason
-                or "too many failed handshakes" in reason):
+        if "invalid api key" not in reason and "the password is wrong" not in reason:
             raise click.ClickException(_refusal(reason))
         raise click.ClickException(
             f"HiveMind refused this identity: {reason}\n"
@@ -570,6 +596,9 @@ def test_identity(timeout: float):
             f"set-identity', and confirm the client is registered on the "
             f"server with 'hivemind-core list-clients'."
         )
+    if node.close_reason:
+        raise click.ClickException(
+            f"HiveMind closed the connection: {node.close_reason!r}")
     raise click.ClickException(
         f"could not reach HiveMind within {timeout:g}s. Check the host and "
         f"port in the identity file, and that hivemind-core is listening."

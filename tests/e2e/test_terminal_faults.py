@@ -3,6 +3,7 @@
 The server is a real hivemind-core on the loopback interface. Only the
 keyboard is replaced.
 """
+import itertools
 import socket
 import threading
 import time
@@ -205,14 +206,15 @@ def test_a_server_with_no_tls_is_named(terminal, monkeypatch):
     assert len(shown.splitlines()) == 1
 
 
-def _close_each_session(master, code, reason):
+def _close_each_session(master, code, *reasons):
     """Let the server close each connection at the end of its handshake.
 
     Returns a function that ends this.
     """
     protocol = master.hm_protocol
     finish = protocol._finish_noise_handshake
-    protocol._finish_noise_handshake = lambda client: client.disconnect(code, reason)
+    reasons = itertools.cycle(reasons)
+    protocol._finish_noise_handshake = lambda client: client.disconnect(code, next(reasons))
     return lambda: setattr(protocol, "_finish_noise_handshake", finish)
 
 
@@ -226,27 +228,43 @@ def test_a_second_identity_with_the_same_key_gets_the_reason_and_the_repair(
     CliRunner().invoke(scripts.hmclient_cmds, ["--shared", "set-identity", *credentials],
                        catch_exceptions=False)
 
-    code, shown = terminal(port, "question", command_line=["terminal"])
-    assert code == 1
-    assert "client Noise static key contradicts the pinned key" in shown
-    assert "hivemind-core reset-noise-pin <client id>" in shown
-    assert "a new access key" in shown
-    assert "password" not in shown
-    assert len(shown.splitlines()) == 1, shown  # not "== connected"
+    # the server gives other reasons from the second start: the client then
+    # knows the key of the server, and starts with KKpsk0
+    for start in range(4):
+        terminal.opened.clear()
+        code, shown = terminal(port, "question", command_line=["terminal"])
+        assert code == 1
+        assert "hivemind-core reset-noise-pin <client id>" in shown
+        assert "a new access key" in shown
+        assert len(shown.splitlines()) == 1, shown  # not "== connected"
+        assert len(terminal.opened) <= 2
+        if start == 0:
+            assert "client Noise static key contradicts the pinned key" in shown
+            assert "password" not in shown
 
-    checked = CliRunner().invoke(scripts.hmclient_cmds, ["test-identity"])
-    assert checked.exit_code == 1
-    assert "hivemind-core reset-noise-pin <client id>" in checked.output
-    assert "password" not in checked.output
+
+def test_the_check_of_the_identity_names_another_application_each_time(
+        hive, terminal, config):
+    port = str(hive().port)
+    credentials = ["--key", KEY, "--password", PASSWORD,
+                   "--host", "ws://127.0.0.1", "--port", port]
+    assert terminal(port, command_line=["--app", "first", "terminal", *credentials])[0] == 0
+    for _ in range(4):
+        checked = _check_identity(*credentials[2:])
+        assert checked.exit_code == 1
+        assert "hivemind-core reset-noise-pin <client id>" in checked.output
 
 
-def test_a_reason_that_the_server_repeats_stops_the_terminal(hive, terminal):
+@pytest.mark.parametrize("reasons", [
+    ["not on this server"], ["not on this server", "invalid message"], [""]])
+def test_a_second_refusal_stops_the_terminal(hive, terminal, reasons):
     master = hive()
-    _close_each_session(master, 1008, "not on this server")
+    _close_each_session(master, 1008, *reasons)
     code, shown = terminal(master.port, "question")
     assert code == 1
     assert "== connected" not in shown
-    assert "Error: HiveMind refused this identity: not on this server" in shown
+    expected = "; ".join(reasons) or "the server gave no reason"
+    assert f"Error: HiveMind refused this identity: {expected}. Check" in shown
     assert len(shown.splitlines()) == 1, shown
     assert len(terminal.opened) == 2
 

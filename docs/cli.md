@@ -148,10 +148,10 @@ The command prints one line for each fault:
 | No connection when you press Enter | Prints `not sent`. Type the question again after the line `== connected to HiveMind again`. |
 | The connection is lost | Prints the reason, when the server gave one. The client tries to connect again. |
 | `client Noise static key contradicts the pinned key` | hivemind-core accepts only the identity that used the access key first. Stops with exit code 1. Use a new access key for this application, or run `hivemind-core reset-noise-pin <client id>` on the server. |
-| The server closes two connections in a row with code 1008 and the same reason | Prints the reason and stops with exit code 1. |
+| The server closes two connections in a row with code 1008 | Prints each reason and stops with exit code 1. The cause can be another application that uses the same access key, also when the reason is `invalid message`. |
 | No server at the address | Prints `no connection to <host>:<port> yet` and continues to try. |
 | hivemind-core refused the access key or the password | Prints the reason and stops with exit code 1. |
-| `too many failed handshakes` | Stops with exit code 1. Correct the password, then wait 60 seconds, which is the default of `handshake_failure_window` in hivemind-core. |
+| `too many failed handshakes` | Stops with exit code 1. Correct the password, or give the application its own access key. Then wait 60 seconds, which is the default of `handshake_failure_window` in hivemind-core. |
 | `wss://` address of a server with no TLS | Stops with exit code 1 after 10 seconds at most. Use `ws://`. |
 
 When the connection is lost and hivemind-core refuses the client later, the command prints the reason at once and stops after you press Enter.
