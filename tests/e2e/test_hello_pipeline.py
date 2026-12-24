@@ -1,7 +1,7 @@
 """The HELLO declares a pipeline only when somebody configured one.
 
-The server keeps the session of the HELLO for each message of the connection.
-A pipeline that only comes from the ``mycroft.conf`` that ``ovos-config`` ships
+The server decides if it uses the declared pipeline. On a server that does, a
+pipeline that only comes from the ``mycroft.conf`` that ``ovos-config`` ships
 would replace the pipeline that the operator of the server configured.
 """
 import json

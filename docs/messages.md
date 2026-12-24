@@ -52,19 +52,21 @@ bus {'utterance': 'hello'}
 
 ## The session in the HELLO
 
-After the handshake, the client sends a `HELLO` that declares the session of the satellite. The language, the location, the units and the date and time formats in it come from the OVOS configuration of the satellite (`mycroft.conf`).
+After the handshake, the client sends a `HELLO`. Its `session` field declares the session of the satellite. The language, the location, the units and the date and time formats in it come from the OVOS configuration of the satellite (`mycroft.conf`).
 
-The pipeline is the ordered list of plugins that OVOS uses to find the skill for an utterance. The `HELLO` has a `pipeline` only when the satellite has one of its own:
+The pipeline is the ordered list of plugins that OVOS uses to find the skill for an utterance. The `HELLO` only declares a pipeline, and the server decides if it uses it. hivemind-core 5.4.20a1 does not use it: the pipeline of the server applies to each message that has no pipeline of its own.
 
-| `intents.pipeline` in the configuration of the satellite | `pipeline` in the `HELLO` |
+The key `session.pipeline` is in the `HELLO` only when the satellite has a pipeline of its own:
+
+| `intents.pipeline` in the configuration of the satellite | `session.pipeline` in the `HELLO` |
 | :--- | :--- |
-| Not set, or an empty list | Absent |
-| The same list, in the same order, as the `mycroft.conf` that `ovos-config` ships | Absent |
+| Not set, or an empty list | No key |
+| The same list, in the same order, as in the `mycroft.conf` of the `ovos-config` package on the satellite | No key |
 | Any other list | That list |
 
-`ovos-config autoconfigure --platform <name>` can write a pipeline to the configuration of the user. The `HELLO` of that satellite then has this pipeline.
+`ovos-config autoconfigure --lang <lang> --platform <name>` writes a pipeline for each platform except `termux`. It is not the list of the package, so the `HELLO` of that satellite declares it. hivemind-core 5.4.20a1 ignores it there too.
 
-The `HELLO` only declares the pipeline, and the server decides if it uses it. hivemind-core 5.4.20a1 does not use it. A message that carries a full `Session` always has a pipeline, also when the `HELLO` has none.
+The client adds no pipeline to a message that a program sends without a session, so hivemind-core 5.4.20a1 applies the pipeline of the server to it. A program that puts `Session().serialize()` in the context of a message sends a pipeline with it, also when the `HELLO` has none.
 
 ## Message types
 

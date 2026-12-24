@@ -86,9 +86,9 @@ def _hello_session(session_id: str) -> dict:
     """The session that the HELLO declares, with a pipeline only when this
     device has one of its own.
 
-    ``Session`` always has a pipeline, because ``ovos-config`` ships one. The
-    server uses a declared pipeline for each message of the connection, so the
-    shipped one would replace the pipeline that its operator configured.
+    ``Session`` always has a pipeline, because ``ovos-config`` ships one. On a
+    server that uses the declared pipeline, the shipped one would replace the
+    pipeline that its operator configured.
     """
     session = Session(session_id).serialize()
     configured = (Configuration().get("intents") or {}).get("pipeline")
