@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.23a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.23a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.22a1...1.3.23a1)
+
+**Closed issues:**
+
+- async client: a failed send of a handshake message is not noticed [\#449](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/449)
+
+**Merged pull requests:**
+
+- fix: end a connection of the async client when a handshake message fails [\#455](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/455) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.22a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.22a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.21a1...1.3.22a1)
@@ -295,10 +307,6 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.14a1...1.2.15a1)
 
-**Merged pull requests:**
-
-- fix: INTERCOM and RENDEZVOUS carry a §4 payload, so an absent one is refused [\#297](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/297) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.2.14a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.14a1) (2026-11-13)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.13a1...1.2.14a1)
@@ -370,10 +378,6 @@
 ## [1.2.5a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.5a1) (2026-09-25)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.4a1...1.2.5a1)
-
-**Merged pull requests:**
-
-- fix: the slave's upstream doors build an object payload, not a string [\#298](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/298) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.4a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.4a1) (2026-09-23)
 
