@@ -11,6 +11,7 @@ from ovos_utils.xdg_utils import xdg_config_home
 from poorman_handshake.asymmetric.utils import load_RSA_key
 
 from hivemind_bus_client.identity import NodeIdentity
+from hivemind_bus_client.noise import load_cached_psk, save_cached_psk
 from hivemind_bus_client.scripts import hmclient_cmds
 
 NOISE_KEY = bytes(range(32))
@@ -112,6 +113,92 @@ def test_the_same_access_key_keeps_the_shared_noise_key(shared):
     NodeIdentity(app_name="sat").save()
     _set_identity("--app", "sat", "set-identity", "--key", "shared-key", "--siteid", "attic")
     assert NodeIdentity(app_name="sat").noise_key == shared.noise_key
+
+
+def _own_file(how):
+    """Give the application its own file, with the shared credentials."""
+    if how == "save":
+        NodeIdentity(app_name="sat").save()
+    elif how == "set-identity":
+        _set_identity("--app", "sat", "set-identity", "--siteid", "attic")
+    else:
+        _set_identity("--app", "sat", "reset-pgp")
+
+
+@pytest.mark.parametrize("outside", [False, True], ids=["shared-folder", "outside"])
+@pytest.mark.parametrize("how", ["save", "set-identity", "reset-pgp"])
+def test_a_new_access_key_never_keeps_the_shared_noise_key(shared, tmp_path, how, outside):
+    if outside:
+        shared.noise_key = str(tmp_path / "noise.key")
+        shared.save()
+        (tmp_path / "noise.key").write_bytes(NOISE_KEY)
+    _own_file(how)
+    assert _noise_key(NodeIdentity(app_name="sat")) == NOISE_KEY
+
+    _set_identity("--app", "sat", "set-identity", "--key", "shared-key", "--siteid", "x")
+    assert _noise_key(NodeIdentity(app_name="sat")) == NOISE_KEY
+
+    _set_identity("--app", "sat", "set-identity", "--key", "own-key")
+    app = NodeIdentity(app_name="sat")
+    assert dirname(app.noise_key) == dirname(app.IDENTITY_FILE.path)
+    assert not isfile(app.noise_key)  # the next connection makes a new key
+    assert _noise_key(shared) == NOISE_KEY
+
+
+def test_a_later_access_key_keeps_a_noise_key_that_nobody_shares(shared):
+    _own_file("set-identity")
+    app = NodeIdentity(app_name="sat")
+    with open(app.noise_key, "wb") as key:
+        key.write(bytes(32))
+    app.access_key = "own-key"
+    app.save()
+    assert _noise_key(NodeIdentity(app_name="sat")) == bytes(32)
+
+
+def test_two_applications_do_not_keep_one_copy(shared):
+    for name in ("sat", "other"):
+        _set_identity("--app", name, "set-identity", "--siteid", "attic")
+    with open(shared.noise_key, "wb") as key:
+        key.write(bytes(32))
+    _set_identity("--app", "sat", "set-identity", "--key", "own-key")
+    assert not isfile(NodeIdentity(app_name="sat").noise_key)
+    assert _noise_key(NodeIdentity(app_name="other")) == NOISE_KEY
+
+
+@pytest.mark.parametrize("how", ["save", "set-identity"])
+def test_the_new_access_key_of_the_shared_identity_keeps_its_noise_key(shared, how):
+    """The server knows that access key with the shared Noise key."""
+    _own_file(how)
+    _set_identity("--shared", "set-identity", "--key", "new-shared-key")
+    _set_identity("--app", "sat", "set-identity", "--key", "new-shared-key")
+    assert _noise_key(NodeIdentity(app_name="sat")) == NOISE_KEY
+
+
+@pytest.mark.parametrize("how", ["save", "set-identity"])
+def test_the_first_access_key_brings_its_noise_key_back(shared, how):
+    _own_file(how)
+    app = NodeIdentity(app_name="sat")
+    app.access_key = "own-key"
+    app.access_key = "shared-key"
+    app.save()
+    assert _noise_key(NodeIdentity(app_name="sat")) == NOISE_KEY
+
+
+def test_a_new_password_clears_only_the_psks_of_the_application(shared):
+    NodeIdentity(app_name="sat").save()
+    save_cached_psk(shared.noise_key, "server", bytes(32), "shared-key")
+    save_cached_psk(shared.noise_key, "server", NOISE_KEY, "other-key")
+    _set_identity("--app", "sat", "set-identity", "--password", "new-password")
+    assert load_cached_psk(shared.noise_key, "server", "shared-key") is None
+    assert load_cached_psk(shared.noise_key, "server", "other-key") == NOISE_KEY
+
+
+def test_a_new_access_key_and_password_clear_no_shared_psk(shared):
+    NodeIdentity(app_name="sat").save()
+    save_cached_psk(shared.noise_key, "server", NOISE_KEY, "shared-key")
+    _set_identity("--app", "sat", "set-identity", "--key", "own-key",
+                  "--password", "new-password")
+    assert load_cached_psk(shared.noise_key, "server", "shared-key") == NOISE_KEY
 
 
 def test_a_shared_identity_that_never_connected_shares_its_first_noise_key(shared):
