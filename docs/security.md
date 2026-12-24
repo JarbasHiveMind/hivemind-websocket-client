@@ -24,18 +24,13 @@ When the hub presents a key that is not the pinned key, the client refuses the s
 ConnectionRefusedError: HiveMind refused this identity: the server Noise static key for 127.0.0.1:15678 does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client --app docs-sat forget-server' only if the master was reinstalled or replaced
 ```
 
-The sync client gives this error. With `handshake_max_retries=0` it can raise `RuntimeError: timed out waiting for handshake` first. The async client gives the pin error when hivemind-core does not know the key of the client, for example on the first connection after a reinstall. The next connections of the async client give the error in the table below.
+The sync client and the async client give this error. With `handshake_max_retries=0` the sync client can raise `RuntimeError: timed out waiting for handshake` first.
 
 The command contains `--app` when the identity has an application name. It does not contain the address. Add `--host` and `--port` when the client does not use the address in the identity ([issue #357, the command omits the address](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/357)).
 
-After a key change, the async client and the HTTP client can also fail with an error that does not name the key or the command. A wrong password can give the same errors:
+After a key change, the HTTP client can also fail with `ConnectionRefusedError: HiveMind closed the session during the handshake`, which does not name the key or the command. A wrong password can give the same error ([#361, HTTP error without the cause](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/361)).
 
-| Client | Error | Issue |
-| :--- | :--- | :--- |
-| async | `RuntimeError: timed out waiting for handshake`, or no return without `handshake_max_retries` | [#348, async timeout after a key change](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/348) |
-| HTTP | `ConnectionRefusedError: HiveMind closed the session during the handshake` | [#361, HTTP error without the cause](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/361) |
-
-When the password is correct and hivemind-core has a new key, `forget-server` repairs these clients too. [Forget a server key](#forget-a-server-key) shows how to select the pin.
+When the password is correct and hivemind-core has a new key, `forget-server` repairs this client too. [Forget a server key](#forget-a-server-key) shows how to select the pin.
 
 ## Steps
 
@@ -81,9 +76,8 @@ flowchart TD
     P -- "no pin yet" --> PIN[pin the hub key] --> S[session established]
     P -- yes --> S
     P -- no --> STOP[refuse and stop]
-    R -- "no, after KKpsk0, sync client" --> RETRY[forget the cached PSK, retry once with XXpsk2, keep the pin]
+    R -- "no, after KKpsk0, sync or async client" --> RETRY[forget the cached PSK, retry once with XXpsk2, keep the pin]
     R -- "no, after KKpsk0, HTTP client" --> E[forget the cached PSK, keep the pin, no session]
-    R -- "no, after KKpsk0, async client" --> G["keep the pin, no session: close() forgets the cached PSK"]
     R -- "no, after XXpsk2" --> F[forget the cached PSK, no session: the sync client reconnects]
 ```
 
@@ -140,7 +134,7 @@ An async client that has a `node_id` pin for the server and no `host:port` pin f
 
 ### What removes a pin
 
-A connection never removes or replaces a pin. Only `forget-server` does. When `KKpsk0` fails, for example because hivemind-core no longer has this node's key, the sync client retries once with `XXpsk2`. That retry must show the pinned hivemind-core key too. A different key stops the client, and the client does not reconnect.
+A connection never removes or replaces a pin. Only `forget-server` does. When `KKpsk0` fails, for example because hivemind-core no longer has this node's key, the sync client and the async client retry once with `XXpsk2` on a new connection. That retry must show the pinned hivemind-core key too. A different key stops the client, and the client does not reconnect.
 
 ### Forget a server key
 
@@ -220,10 +214,20 @@ unnamed-node_noise_psks.json
 - Each entry name is the hub `node_id`, with a 16-hex-digit SHA-256 tag of the access key in front. The file never holds the access key or the password.
 - The file holds at most 32 entries. A new entry pushes out the oldest.
 - The client ignores a cache file with any group or other permission bit set, a file larger than 1 MiB, and a damaged file. It then derives the key again.
-- When the hub rejects a cached key, the client removes that entry. After a failed `KKpsk0`, the async client removes it in `close()`. The next attempt derives from the current password.
+- When the hub rejects a cached key, the client removes that entry. The next attempt derives from the current password.
 - A connection with a passed password does not read the entry for that server and access key, and removes it.
 - When the client must remove an entry from a file that it ignores, it deletes the whole file.
 - `set-identity --password` with a changed password deletes the whole file. Without this step, the first connection to each hub fails once before the client removes the stale entry.
+
+### A slow device
+
+The client derives the key on a separate thread, so it answers keepalive pings during the derivation. A device can need more than one minute for the key and still connect with the default keepalive.
+
+- The salt comes from the `node_id` in the server HELLO, so the first derivation starts after the connection opens.
+- One derivation runs at a time. It does not stop when its connection closes or when you call `close()`, because argon2id has no way to stop. The thread is a daemon thread, so it does not delay the end of the process. A derivation of a closed connection that did not start yet does not run.
+- The process keeps the derived key in memory. When the connection closes during the derivation, the next connection uses the same key.
+- A handshake message goes only to the connection that it was made for.
+- `handshake_max_retries` does not count the time of the derivation.
 
 ---
 [← Wire format](wire-format.md) · [Home](index.md) · [HTTP client →](polling-client.md)

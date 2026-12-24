@@ -19,7 +19,7 @@ def _client():
     client.crypto_key = None
     client.compress = False
     client.binarize = False
-    client.protocol = MagicMock(binarize=False)
+    client.protocol = MagicMock(binarize=False, deriving_key=False)
     client._name = "http-agent"
     client._access_key = "k"
     client._host = "http://127.0.0.1"
@@ -119,7 +119,7 @@ class TestBoundedHandshake:
     def test_raises_after_bound_instead_of_recursing(self):
         client = _client()
         client.handshake_event = threading.Event()  # never set
-        client.protocol = MagicMock()
+        client.protocol = MagicMock(deriving_key=False)
         client.close_connection = MagicMock()
         with pytest.raises(ConnectionRefusedError):
             client.wait_for_handshake(timeout=0, max_retries=3)

@@ -145,7 +145,7 @@ def _count_derivations(monkeypatch):
         return real(password, node_id=node_id)
 
     monkeypatch.setattr(noise_module, "derive_psk", counted)
-    noise_module._derive_psk_once.cache_clear()
+    noise_module._derived_psks.clear()
     return calls
 
 
@@ -166,8 +166,8 @@ def test_a_passed_password_is_used_when_a_psk_is_stored(tmp_path, monkeypatch):
 
 
 def test_an_oversized_node_id_is_not_kept_in_memory(tmp_path):
-    noise_module._derive_psk_once.cache_clear()
+    noise_module._derived_psks.clear()
     proto = _protocol(tmp_path, stored=None, passed="a-passed-password")
     proto.internal_protocol.node_id = "x" * (noise_module._MAX_NODE_ID_LENGTH + 1)
     _start(proto)
-    assert noise_module._derive_psk_once.cache_info().currsize == 0
+    assert noise_module._derived_psks == {}

@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import pybase64
 import json
 import os
@@ -26,8 +27,10 @@ from hivemind_bus_client.noise import (NOISE_PATTERN_KK, NOISE_PATTERN_XX,
                                        NOISE_SUPPORTED, PROTOCOL_V3,
                                        NoiseTransport, NoiseHandshakeFailed,
                                        build_prologue, canonical_json,
+                                       derive_psk_once, derived_psk,
                                        forget_cached_psk, load_cached_psk,
-                                       noise_protocol_name, select_noise_options,
+                                       noise_protocol_name, save_cached_psk,
+                                       select_noise_options,
                                        start_noise_handshake)
 from poorman_handshake import HandShake, PasswordHandShake
 from poorman_handshake.asymmetric.utils import load_RSA_key, verify_RSA
@@ -38,6 +41,11 @@ from poorman_handshake.symmetric.strength import WeakPasswordError
 # wrapping this control message (protocol contract with hivemind-core; the
 # end-of-stream is content, not metadata).
 QUERY_STREAM_END = "hive.query.complete"
+
+# Bus messages that make this node send a message into the hive with its own
+# rights. Any client that receives a CASCADE request can write an answer, so
+# handle_query and handle_cascade drop them.
+SEND_REQUESTS = ("hive.send.upstream", "hive.send.downstream")
 
 # Context key an INTERCOM's verified signer is stamped under, on the inner
 # bus message actually handed to ``bus.emit``. Namespaced so it cannot
@@ -398,18 +406,25 @@ class HiveMindSlaveProtocol:
     _kk_failure_close_pending: bool = field(default=False, repr=False)
     # True from the legacy HANDSHAKE of this connection until its answer
     _legacy_handshake_started: bool = field(default=False, repr=False)
+    # async client only: the send of the HELLO that opens the session
+    _hello: Optional[asyncio.Future] = field(default=None, repr=False)
     _server_hello_payload: Optional[dict] = field(default=None, repr=False)
     _server_handshake_payload: Optional[dict] = field(default=None, repr=False)
+    # Names the start of a Noise handshake that this connection waits for. A
+    # closed connection takes the name away, and that start then sends nothing.
+    # Only _take_key_job sets it, and _own_key_job releases it.
+    _key_job: Optional[object] = field(default=None, repr=False)
+    # async client only: the sends of this connection, and its close. The event
+    # loop itself keeps no strong reference to a task.
+    _sends: set = field(default_factory=set, repr=False)
+    _closing: Optional[asyncio.Future] = field(default=None, repr=False)
+    # Held while a handshake starts, so that its connection stays the current one
+    connection_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
     # A fresh-XXpsk2 authentication failure, retained across socket resets for
     # bounded waiters. It is not a wire rejection and does not stop reconnects.
     _noise_auth_failure: Optional[str] = field(default=None, repr=False)
     # True when this attempt used a cached PSK. Its failure may be a stale cache.
     _noise_psk_from_cache: bool = field(default=False, repr=False)
-    # Set while a thread starts the Noise handshake of this connection. The PSK
-    # derivation can outlast both the retry timer and the connection itself.
-    _noise_start: Optional[object] = field(default=None, repr=False)
-    _noise_start_lock: threading.Lock = field(default_factory=threading.Lock,
-                                              repr=False, compare=False)
     # True while the handlers of bind() are on the client
     _handlers_on_client: bool = field(default=False, repr=False)
 
@@ -482,6 +497,7 @@ class HiveMindSlaveProtocol:
 
     def unbind(self):
         """Undo :meth:`bind`: another protocol takes over the client."""
+        self.connection_closed()
         self.release_bus()
         if self._handlers_on_client:
             for msg_type, handler in self._client_handlers():
@@ -495,6 +511,7 @@ class HiveMindSlaveProtocol:
         handshake on the replacement socket would make the next server
         negotiation envelope look like a malformed Noise response.
         """
+        self.connection_closed()
         # A KKpsk0 that never reached a session is the lockout signal. The
         # server does not send a Noise error for a KK it cannot complete — it
         # closes the socket — so this, not receive_noise_handshake, is where
@@ -513,8 +530,7 @@ class HiveMindSlaveProtocol:
         # before the slow RSA key load below. Then a second caller sees
         # either a session or no pattern, never a KKpsk0 that did not
         # complete, and a good session does not log a false KKpsk0 failure.
-        with self._noise_start_lock:
-            self._noise_start = None
+        with self.connection_lock:
             self._noise_pattern = None
             self._noise_established = False
             self.noise_handshake = None
@@ -604,7 +620,7 @@ class HiveMindSlaveProtocol:
             return pinned
         return self.identity.get_pinned_noise_key(self.node_id or "unknown")
 
-    def _emit(self, message: HiveMessage):
+    def _emit(self, message: HiveMessage) -> Optional[asyncio.Future]:
         """Send a protocol frame through the bound client.
 
         The handshake state machine is shared by both the threading client
@@ -618,8 +634,24 @@ class HiveMindSlaveProtocol:
         client ``emit`` returns ``None`` and nothing extra happens.
         """
         result = self.hm.emit(message)
-        if asyncio.iscoroutine(result):
-            asyncio.ensure_future(result)
+        if not asyncio.iscoroutine(result):
+            return None
+        send = asyncio.ensure_future(result)
+        self._sends.add(send)
+        send.add_done_callback(lambda _: self._send_ended(send, message.msg_type))
+        return send
+
+    def _send_ended(self, send: asyncio.Future, msg_type: str):
+        """Close the connection when a frame of the handshake was not sent.
+
+        The server waits for that frame, and the handshake cannot go on.
+        """
+        self._sends.discard(send)
+        if send.cancelled() or send.exception() is None:
+            return
+        LOG.error(f"could not send {msg_type} to HiveMind: {send.exception()!r}")
+        if msg_type in (HiveMessageType.HANDSHAKE, HiveMessageType.HELLO):
+            self._close_connection()
 
     def _should_use_noise(self, payload: dict) -> bool:
         """True when both peers are v3-capable and can run the Noise handshake.
@@ -650,7 +682,127 @@ class HiveMindSlaveProtocol:
                                     noise_params.get("suites") or [],
                                     pinned) is not None
 
-    def start_noise_handshake(self, server_payload: dict):
+    @property
+    def deriving_key(self) -> bool:
+        """True while the handshake waits for the derivation of its key."""
+        return self._key_job is not None
+
+    def _begin_noise_handshake(self, server_payload: dict):
+        """Start the Noise handshake, and derive its key when it has none.
+
+        A small board needs more time for argon2id than a keepalive allows, so
+        a client that calls this on the thread that reads its socket gets the
+        key from another thread, and still answers pings. An in-process client
+        without such a thread gets its handshake before this returns. The key
+        needs the ``node_id`` of the server HELLO, so the first connection
+        cannot derive it earlier. A key that is in memory or on disk is used
+        at once.
+        """
+        self._take_key_job(lambda job: self._get_key(job, server_payload),
+                           offer=server_payload)
+
+    def _take_key_job(self, step: Callable[[object], bool],
+                      offer: Optional[dict] = None):
+        """Make this start the only one of the connection, and run its first
+        step. With ``offer``, only when that is the offer of the connection."""
+        with self.connection_lock:
+            if (self.deriving_key or self._noise_established
+                    or self.noise_handshake is not None
+                    or offer is not None
+                    and offer is not self._server_handshake_payload):
+                return  # it started already, or the connection closed
+            job = self._key_job = object()
+        self._own_key_job(job, lambda: step(job))
+
+    def _own_key_job(self, job: object, step: Callable[[], bool]):
+        """Run one step of a start, and release ``job`` after it.
+
+        While ``_key_job`` is set, wait_for_handshake counts no attempt, so a
+        job that stays after an error is a wait without an end. Each step runs
+        through this method. A step returns True only when another thread, or
+        the event loop, has the job now and runs the next step.
+        """
+        handed_over = False
+        try:
+            handed_over = step()
+        finally:
+            if not handed_over:
+                with self.connection_lock:
+                    if self._key_job is job:
+                        self._key_job = None
+
+    def _get_key(self, job: object, server_payload: dict) -> bool:
+        """The first step: use a key that exists, or derive one.
+
+        Only the key of the password in the identity file goes to disk.
+        """
+        password, node_id = self.hm.password, self.internal_protocol.node_id
+        cache_entry = self.identity.noise_key, node_id
+        is_stored = password == self.identity._password_on_disk()
+
+        def finish(psk) -> bool:
+            # The lock stays held: the connection cannot close, and the next
+            # one cannot open, between the check and the last write.
+            with self.connection_lock:
+                if self._key_job is not job:
+                    LOG.info("the connection closed before its key was ready")
+                elif psk is None:
+                    self._abort_noise("failed to derive the Noise key")
+                else:
+                    if is_stored:
+                        save_cached_psk(*cache_entry, psk, self.hm.key)
+                    else:
+                        forget_cached_psk(*cache_entry, self.hm.key)
+                    self.start_noise_handshake(server_payload, psk, from_cache,
+                                               _job=job)
+            return False
+
+        psk = derived_psk(password, node_id)
+        from_cache = False
+        if psk is None and is_stored:
+            psk = load_cached_psk(*cache_entry, self.hm.key)
+            from_cache = psk is not None
+        if psk is not None:
+            return finish(psk)
+
+        # an in-process stand-in for a client has no such method
+        on_receive_thread = getattr(self.hm, "on_receive_thread", None)
+        if on_receive_thread is None or not on_receive_thread():
+            return finish(derive_psk_once(password, node_id))
+
+        # the async client sends on its event loop only
+        loop = (asyncio.get_running_loop()
+                if inspect.iscoroutinefunction(self.hm.emit) else None)
+
+        def derive() -> bool:
+            psk = None
+            try:
+                psk = derive_psk_once(password, node_id,
+                                      wanted=lambda: self._key_job is job)
+            except Exception:
+                LOG.exception("failed to derive the Noise key")
+            if loop is None:
+                return finish(psk)
+            loop.call_soon_threadsafe(
+                self._own_key_job, job, lambda: finish(psk))
+            return True
+
+        def run():
+            try:
+                self._own_key_job(job, derive)
+            except Exception:  # the connection or the event loop closed
+                LOG.exception("failed to send Noise handshake message 1")
+
+        # A daemon thread: an executor makes the end of the process wait for
+        # the derivation.
+        threading.Thread(target=run, daemon=True,
+                         name="hivemind-noise-key").start()
+        return True
+
+    def start_noise_handshake(self, server_payload: dict,
+                              psk: Optional[bytes] = None,
+                              psk_from_cache: bool = False,
+                              _job: Optional[object] = None):
         """Send Noise handshake message 1 (HIVEMIND-CRYPTO-1 §3.4.3 step 3).
 
         Selects one pattern and one suite from the server's advertised lists,
@@ -658,28 +810,15 @@ class HiveMindSlaveProtocol:
         bytes inside the regular HANDSHAKE envelope. The Noise payload carries
         this node's preference-ordered encodings and binarize capability.
 
-        One connection has one Noise handshake. The receive thread starts it
-        when the offer arrives, and the retry of ``wait_for_handshake`` can
-        come while the PSK derivation still runs. A second handshake would
-        replace the first and fail to read the reply to it, so a call during
-        a start does nothing.
+        Without ``psk`` this derives the key on the calling thread.
+        ``psk_from_cache`` says that ``psk`` was on disk, where it can be the
+        key of an earlier password. A call while another start runs, or after
+        it, does nothing. ``_job`` marks the last step of a start.
         """
-        start = object()
-        with self._noise_start_lock:
-            if (self._noise_start is not None or self._noise_established
-                    or self.noise_handshake is not None):
-                LOG.debug("a Noise handshake is already in progress")
-                return
-            self._noise_start = start
-        try:
-            self._run_noise_start(start, server_payload)
-        finally:
-            with self._noise_start_lock:
-                if self._noise_start is start:
-                    self._noise_start = None
-
-    def _run_noise_start(self, start: object, server_payload: dict):
-        """Derive the PSK and send message 1, if the connection still exists."""
+        if _job is None:
+            self._take_key_job(lambda job: self.start_noise_handshake(
+                server_payload, psk, psk_from_cache, _job=job))
+            return
         node_id = self.internal_protocol.node_id
         noise_params = server_payload.get("noise") or {}
         pinned = self._kk_candidate_pin()
@@ -702,26 +841,26 @@ class HiveMindSlaveProtocol:
         # set on the identity object and not saved included
         persist_psk = self.hm.password == self.identity._password_on_disk()
         # a password that is not persisted never uses a stored PSK
-        psk_from_cache = (persist_psk and isinstance(key_path, str)
-                          and (scope is None or isinstance(scope, str))
-                          and load_cached_psk(key_path, node_id, scope) is not None)
+        if psk is None:
+            psk_from_cache = (persist_psk and isinstance(key_path, str)
+                              and (scope is None or isinstance(scope, str))
+                              and load_cached_psk(key_path, node_id, scope) is not None)
         try:
             handshake = start_noise_handshake(
-                initiator=True, pattern=pattern, suite=suite,
+                initiator=True, pattern=pattern, suite=suite, psk=psk,
                 password=self.hm.password, node_id=node_id,
                 prologue=prologue, key_path=self.identity.noise_key,
                 remote_pubkey=pinned, cache_scope=self.hm.key,
                 persist_psk=persist_psk)
             # Before message 1: when a bad pinned key makes that message fail,
             # this state is what selects XXpsk2 on the next connection.
-            with self._noise_start_lock:
-                if self._noise_start is not start:
-                    LOG.debug("the connection closed while its Noise handshake "
-                              "was starting")
-                    return
-                self.noise_handshake = handshake
-                self._noise_pattern = pattern
-                self._noise_psk_from_cache = psk_from_cache
+            if self._key_job is not _job:
+                LOG.debug("the connection closed while its Noise handshake "
+                          "was starting")
+                return
+            self.noise_handshake = handshake
+            self._noise_pattern = pattern
+            self._noise_psk_from_cache = psk_from_cache
             noise_payload = canonical_json({
                 "binarize": self.binarize,
                 "encodings": [str(e.value) for e in SupportedEncodings]})
@@ -843,10 +982,10 @@ class HiveMindSlaveProtocol:
 
         # first Noise transport message: session data + site id + pubkey
         sess = Session(self.hm.session_id)
-        self._emit(HiveMessage(HiveMessageType.HELLO,
-                                 {"pubkey": self.identity.public_key,
-                                  "session": sess.serialize(),
-                                  "site_id": self.site_id}))
+        self._hello = self._emit(HiveMessage(HiveMessageType.HELLO, {
+            "pubkey": self.identity.public_key,
+            "session": sess.serialize(),
+            "site_id": self.site_id}))
         self.hm.handshake_event.set()
 
     def _forget_cached_psk(self) -> None:
@@ -882,6 +1021,18 @@ class HiveMindSlaveProtocol:
         refused ``XXpsk2`` retry or an access key the server does not know.
         """
         self._kk_failure_close_pending = False
+
+    def connection_closed(self) -> None:
+        """Stop a handshake that did not send its message 1, and each send.
+
+        These messages are bound to their connection. On another connection
+        the server refuses message 1 and counts a failed handshake.
+        """
+        with self.connection_lock:
+            self._key_job = None
+            self._server_handshake_payload = None
+            for send in self._sends:
+                send.cancel()  # no effect on a message that went out
 
     def _is_failed_kk_attempt(self) -> bool:
         return (not self._noise_established
@@ -974,7 +1125,7 @@ class HiveMindSlaveProtocol:
         try:
             result = self.hm.close_connection()
             if asyncio.iscoroutine(result):
-                asyncio.ensure_future(result)
+                self._closing = asyncio.ensure_future(result)
         except Exception:
             LOG.exception("failed to close the aborted connection")
 
@@ -985,7 +1136,9 @@ class HiveMindSlaveProtocol:
             return  # Noise session already established, nothing to start
         if self.noise_handshake is not None:
             return  # Noise handshake already in flight, keep waiting
-        if self._server_handshake_payload is None:
+        # read once: a close on another thread clears it
+        offer = self._server_handshake_payload
+        if offer is None:
             # The retry fired before the server's HANDSHAKE offer arrived.
             # Nothing is known about the peer yet, so a legacy frame here
             # would be a downgrade on no evidence, and a 5.x node refuses a
@@ -995,13 +1148,13 @@ class HiveMindSlaveProtocol:
             LOG.debug("handshake retry before the server's offer arrived; "
                       "waiting rather than downgrading")
             return
-        if self._should_use_noise(self._server_handshake_payload):
-            self.start_noise_handshake(self._server_handshake_payload)
+        if self._should_use_noise(offer):
+            self._begin_noise_handshake(offer)
             return
         # only the clients' wait_for_handshake retry reaches this line, and
         # only with a payload that shows a peer this client cannot speak v3
         # with
-        self._legacy_start_handshake(self._server_handshake_payload, retry=True)
+        self._legacy_start_handshake(offer, retry=True)
 
     def _refuse_legacy_handshake(self, reason: str):
         """Log ``reason`` and close the connection.
@@ -1085,7 +1238,7 @@ class HiveMindSlaveProtocol:
         msg = HiveMessage(HiveMessageType.HELLO, {"pubkey": self.identity.public_key,
                                                   "session": sess.serialize(),
                                                   "site_id": self.site_id})
-        self._emit(msg)
+        self._hello = self._emit(msg)
         self.hm.handshake_event.set()
         return True
 
@@ -1118,6 +1271,10 @@ class HiveMindSlaveProtocol:
                           "while the Noise handshake is in flight")
                 return
             self.receive_noise_handshake(message.payload)
+            return
+        if self.deriving_key and "envelope" not in message.payload:
+            LOG.debug("ignoring a repeated HANDSHAKE offer received while the "
+                      "key of the Noise handshake is derived")
             return
         # master is performing the handshake
         if "envelope" in message.payload:
@@ -1165,7 +1322,7 @@ class HiveMindSlaveProtocol:
             # v3-capable -> Noise handshake; otherwise fall through to the
             # legacy (v2) handshake below, unchanged
             if self._should_use_noise(self._server_handshake_payload):
-                self.start_noise_handshake(self._server_handshake_payload)
+                self._begin_noise_handshake(self._server_handshake_payload)
                 return
 
             # Legacy v2 path, reached only against a pre-v3 server; the
@@ -1465,6 +1622,13 @@ class HiveMindSlaveProtocol:
         return (inner.msg_type == HiveMessageType.BUS
                 and getattr(inner.payload, "msg_type", "") == QUERY_STREAM_END)
 
+    @staticmethod
+    def _is_send_request(message: HiveMessage) -> bool:
+        """True if this QUERY/CASCADE response wraps one of ``SEND_REQUESTS``."""
+        inner = message.payload
+        return (inner.msg_type == HiveMessageType.BUS
+                and inner.payload.msg_type in SEND_REQUESTS)
+
     def arm_query_timeout(self) -> None:
         """Start the originator's liveness bound for a QUERY just sent upstream.
 
@@ -1509,6 +1673,9 @@ class HiveMindSlaveProtocol:
             if self.query_liveness is not None:
                 self.query_liveness.cancel()
             return
+        if self._is_send_request(message):
+            LOG.warning(f"dropping a QUERY answer of type {message.payload.payload.msg_type}")
+            return
         inner = message.payload.msg_type
         if inner not in (HiveMessageType.BUS, HiveMessageType.INTERCOM):
             LOG.warning(f"dropping a QUERY with a payload of type {inner}")
@@ -1544,6 +1711,7 @@ class HiveMindSlaveProtocol:
         ``cascade_timeout`` seconds the ``cascade_select_callback``
         picks the best response, and all the messages of its responder are
         emitted on the internal bus. Each ``query_id`` has its own aggregator.
+        An answer that wraps one of ``SEND_REQUESTS`` is dropped.
 
         Args:
             message: The CASCADE HiveMessage.
@@ -1560,6 +1728,9 @@ class HiveMindSlaveProtocol:
             LOG.debug(f"CASCADE stream complete from a responder: {query_id}")
             if aggregator is not None:
                 aggregator.end_stream(message)
+            return
+        if self._is_send_request(message):
+            LOG.warning(f"dropping a CASCADE answer of type {message.payload.payload.msg_type}")
             return
         inner = message.payload.msg_type
         if inner != HiveMessageType.BUS:
