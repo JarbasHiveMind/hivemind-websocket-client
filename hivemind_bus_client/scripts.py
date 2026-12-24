@@ -2,7 +2,6 @@ import json
 import shlex
 import time
 import uuid
-from os.path import isfile
 
 import click
 from ovos_bus_client import Message
@@ -75,26 +74,6 @@ def _node_identity(shared_fallback: bool = True) -> NodeIdentity:
     # no --app and no --shared: reads an existing shared file, warns, and
     # refuses to create one. save() raises with the fix in the message.
     return NodeIdentity()
-
-
-def _keep_shared_credentials(identity: NodeIdentity, key: str = "") -> None:
-    """Copy the shared credentials to an application that reads them.
-
-    The first write gives the application its own file, and from then on it
-    reads only that file. With another access ``key`` it keeps nothing.
-    """
-    current = _node_identity()
-    if not current.uses_shared_fallback or key not in ("", current.access_key):
-        return
-    if current.access_key and not isfile(current.noise_key):
-        # each identity would make its own Noise key, and the server accepts
-        # only the first one that uses the access key
-        raise click.ClickException(
-            f"{current.app_name} uses the access key of the shared "
-            f"{current.IDENTITY_FILE.path}, which has no Noise key yet. Connect "
-            f"one time first, or give {current.app_name} a new access key with "
-            f"'hivemind-client --app {current.app_name} set-identity --key'.")
-    identity._copy_from(current)
 
 
 @hmclient_cmds.command(help="persist node identity / credentials", name="set-identity")
@@ -440,6 +419,27 @@ def forget_server(host: str, port: int, pinned_key: str):
             # the server chooses its node_id: repr() keeps control characters
             # away from the terminal
             print(f"  --pinned-key {pinned}  (node_id: {node_id!r})")
+
+
+def _keep_shared_credentials(identity: NodeIdentity, key: str = "") -> None:
+    """Copy the shared credentials to an application that reads them.
+
+    The first write gives the application its own file, and from then on it
+    reads only that file. With another access ``key`` it keeps nothing.
+    """
+    current = _node_identity()
+    if not current.uses_shared_fallback or key not in ("", current.access_key):
+        return
+    try:
+        identity._copy_from(current)
+    except FileNotFoundError:
+        # each identity would make its own Noise key, and the server accepts
+        # only the first one that uses the access key
+        raise click.ClickException(
+            f"{current.app_name} uses the access key of the shared "
+            f"{current.IDENTITY_FILE.path}, which has no Noise key yet. Connect "
+            f"one time first, or give {current.app_name} a new access key with "
+            f"'hivemind-client --app {current.app_name} set-identity --key'.") from None
 
 
 @hmclient_cmds.command(help="recreate the private RSA key for inter-node communication", name="reset-pgp")

@@ -489,17 +489,23 @@ class NodeIdentity:
 
         That includes the Noise key: a server accepts one Noise key for each
         access key. The caller saves the identity file.
+
+        Raises:
+            FileNotFoundError: ``other`` has an access key and no Noise key.
         """
-        noise_key = other.noise_key
+        noise_key, content = other.noise_key, None
+        if isfile(noise_key) or other.access_key:
+            with open(noise_key, "rb") as source:
+                content = source.read()
         self.IDENTITY_FILE.update({
             field: value for field, value in other.IDENTITY_FILE.items()
             if field not in ("public_key", "secret_key")})
-        if isfile(noise_key) and noise_key != self.noise_key:
+        if content is not None and noise_key != self.noise_key:
             os.makedirs(dirname(self.noise_key), exist_ok=True)
-            with open(noise_key, "rb") as source, os.fdopen(os.open(
+            with os.fdopen(os.open(
                     self.noise_key, os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
                     0o600), "wb") as copy:
-                copy.write(source.read())
+                copy.write(content)
 
     def create_keys(self) -> None:
         """
