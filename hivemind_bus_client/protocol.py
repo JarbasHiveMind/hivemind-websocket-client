@@ -39,6 +39,11 @@ from poorman_handshake.symmetric.strength import WeakPasswordError
 # end-of-stream is content, not metadata).
 QUERY_STREAM_END = "hive.query.complete"
 
+# Bus messages that make this node send a message into the hive with its own
+# rights. Any client that receives a CASCADE request can write an answer, so
+# handle_query and handle_cascade drop them.
+SEND_REQUESTS = ("hive.send.upstream", "hive.send.downstream")
+
 # Context key an INTERCOM's verified signer is stamped under, on the inner
 # bus message actually handed to ``bus.emit``. Namespaced so it cannot
 # collide with ordinary bus context (``source``, ``destination``, session
@@ -1456,6 +1461,13 @@ class HiveMindSlaveProtocol:
         return (inner.msg_type == HiveMessageType.BUS
                 and getattr(inner.payload, "msg_type", "") == QUERY_STREAM_END)
 
+    @staticmethod
+    def _is_send_request(message: HiveMessage) -> bool:
+        """True if this QUERY/CASCADE response wraps one of ``SEND_REQUESTS``."""
+        inner = message.payload
+        return (inner.msg_type == HiveMessageType.BUS
+                and inner.payload.msg_type in SEND_REQUESTS)
+
     def arm_query_timeout(self) -> None:
         """Start the originator's liveness bound for a QUERY just sent upstream.
 
@@ -1500,6 +1512,9 @@ class HiveMindSlaveProtocol:
             if self.query_liveness is not None:
                 self.query_liveness.cancel()
             return
+        if self._is_send_request(message):
+            LOG.warning(f"dropping a QUERY answer of type {message.payload.payload.msg_type}")
+            return
         inner = message.payload.msg_type
         if inner not in (HiveMessageType.BUS, HiveMessageType.INTERCOM):
             LOG.warning(f"dropping a QUERY with a payload of type {inner}")
@@ -1535,6 +1550,7 @@ class HiveMindSlaveProtocol:
         ``cascade_timeout`` seconds the ``cascade_select_callback``
         picks the best response, and all the messages of its responder are
         emitted on the internal bus. Each ``query_id`` has its own aggregator.
+        An answer that wraps one of ``SEND_REQUESTS`` is dropped.
 
         Args:
             message: The CASCADE HiveMessage.
@@ -1551,6 +1567,9 @@ class HiveMindSlaveProtocol:
             LOG.debug(f"CASCADE stream complete from a responder: {query_id}")
             if aggregator is not None:
                 aggregator.end_stream(message)
+            return
+        if self._is_send_request(message):
+            LOG.warning(f"dropping a CASCADE answer of type {message.payload.payload.msg_type}")
             return
         inner = message.payload.msg_type
         if inner != HiveMessageType.BUS:

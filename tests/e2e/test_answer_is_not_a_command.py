@@ -63,7 +63,6 @@ def _client_of_nested_server_asks(server, nested, connect, bus):
     return connect(nested, "asker", PASSWORD_B, FakeBus())
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#438")
 @pytest.mark.parametrize("label", [HiveMessageType.CASCADE, HiveMessageType.QUERY])
 @pytest.mark.parametrize("setup", [_satellite_asks, _client_of_nested_server_asks])
 def test_an_answer_does_not_send_with_the_rights_of_the_victim(hive, setup, label):
