@@ -48,12 +48,22 @@ def terminal(monkeypatch, capsys):
     A step is a line, or a function that runs before the next line. After the
     last step comes the end of the input (Ctrl+D).
     """
-    made, opened = [], []
+    made, opened, accepted, retries = [], [], [], []
 
     class Client(scripts._Client):
         def on_open(self, *args):
             opened.append(1)
             super().on_open(*args)
+
+        def server_answers(self):
+            answers = super().server_answers()
+            if answers:
+                accepted.append(1)
+            return answers
+
+        def wait_for_handshake(self, *args, **kwargs):
+            retries.append(kwargs.get("max_retries"))
+            super().wait_for_handshake(*args, **kwargs)
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
@@ -92,6 +102,7 @@ def terminal(monkeypatch, capsys):
         return exit_code[0], shown.out + shown.err
 
     run.clients, run.opened = made, opened
+    run.accepted, run.retries = accepted, retries
     yield run
     for client in made:
         client.close()
@@ -173,6 +184,8 @@ def test_a_wrong_password_stops_at_the_first_attempt_and_names_the_wait(hive, te
         # the client can connect again before the command reads the cause
         assert len(terminal.opened) <= 2
     assert "wait 60 seconds" in shown
+    # more retries would keep a user without a server waiting for its line
+    assert set(terminal.retries) == {1}
 
 
 def test_the_check_of_the_identity_names_a_server_with_no_tls(config, monkeypatch):
@@ -309,6 +322,24 @@ def test_a_lost_connection_and_the_new_one_are_shown(hive, terminal, reason, lin
     assert heard.is_set()
     assert shown.splitlines()[:3] == [
         "== connected to HiveMind", line, "== connected to HiveMind again"]
+
+
+def test_a_refusal_counts_from_the_last_answer_of_the_server(hive, terminal):
+    master = hive()
+    heard = threading.Event()
+    master.agent_protocol.bus.once(QUESTION, lambda message: heard.set())
+
+    def drop():
+        terminal.clients[0].retry = 0.1
+        connections = len(terminal.accepted)
+        for connection in list(master.hm_protocol.clients.values()):
+            connection.disconnect(1008, "invalid message")
+        _until(lambda: len(terminal.accepted) > connections)
+
+    code, shown = terminal(master.port, drop, drop, "question", lambda: heard.wait(15))
+    assert code == 0, shown
+    assert heard.is_set()
+    assert "refused" not in shown
 
 
 def test_the_terminal_waits_for_a_server_that_starts_later(hive, terminal, monkeypatch):
