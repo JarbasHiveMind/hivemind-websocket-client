@@ -42,12 +42,20 @@ When the password is correct and hivemind-core has a new key, `forget-server` re
    3. Run `hivemind-client --app <name> forget-server`. If the identity stores no address, add `--host <address>` and `--port <port>`.
    4. If only an HTTP client uses the identity, the command lists the `node_id` pins and removes none. Run `hivemind-client --app <name> forget-server --pinned-key <key>` for the pin of this server, without `--host` and `--port`. [Forget a server key](#forget-a-server-key) shows an example.
    5. Wait one minute, then start the applications again.
-4. To change the password, change it on the server first, then on the client. On hivemind-core 4.0.0, do [the steps for the legacy handshake](troubleshooting.md#the-client-refuses-the-legacy-handshake) instead. hivemind-core 5.0.0a1 and later have no command that changes a password, and `add-client` refuses an access key that exists:
-   1. On the client, stop every application that uses the identity.
-   2. On the server, run `hivemind-core export-clients`. Write down the ID, the name, the administrator status and the full access key of the client. `list-clients` shortens the key in a terminal of 80 columns. Write down its permissions, its metadata and its `blacklist-*` settings too, because `export-clients` does not show them and the next command removes them.
-   3. Run `hivemind-core delete-client <ID>`. Then run `hivemind-core add-client` with the same `--name` and access key, the new password, and `--allow` for each message type. Add `--admin true` and `--metadata '<json>'` if the client had them. Then repeat the `blacklist-*` commands of this client, because `add-client` does not restore blocked rights. Give these commands the access key in place of the ID, because the client has a different ID.
-   4. On the client, run `hivemind-client --app <name> set-identity --password <password>`. It also clears the PSK cache. For an application that reads the shared file, write `--shared` in place of `--app <name>`. If the application passes the password to the client itself, change it there and do not run this command.
-   5. Wait one minute, then start the applications again. Without the wait, hivemind-core can refuse the access key if an application used the wrong password before you stopped it.
+4. To change the password, change it on the server first, then on the client. The version of hivemind-core on the server decides the steps. `pip show hivemind-core` shows the version. From 4.0.0 to 4.13.20a1, `add-client` replaces the password of a client that exists: do [the steps for the legacy handshake](troubleshooting.md#the-client-refuses-the-legacy-handshake) instead. 4.13.21a1 and later refuse an access key that exists, so do these steps:
+   1. Make a long random password, for example with `python3 -c "import secrets; print(secrets.token_hex(16))"`. `add-client` refuses a weak password.
+   2. On the client, stop every application that uses the identity.
+   3. On the server, run `hivemind-core export-clients`. Write down the ID, the name, the administrator status and the full access key of the client. `list-clients` shortens the key in a terminal of 80 columns.
+   4. Write down the permissions, the metadata and the `blacklist-*` settings of the client, because step 6 removes them. `export-clients` does not show them, but the client database contains them. On a new installation, `sqlite3 -line ~/.local/share/hivemind-core/clients.db "select * from clients where api_key='<access key>'"` shows them. A server that was upgraded from 4.0.0 can use the text file `clients.json` in the same folder.
+   5. Stop hivemind-core.
+   6. Run `hivemind-core delete-client <ID>`.
+   7. Run `hivemind-core add-client` with the same `--name` and `--access-key`, and the new `--password`. In the same command, add `--admin true` and `--metadata '<json>'` if the client had them. On hivemind-core 5.2.4a2 and later, also add `--allow <type>` for each message type.
+   8. On a version before 5.2.4a2, run `hivemind-core allow-msg <type> <access key>` for each message type.
+   9. Repeat the `blacklist-*` commands of this client, because `add-client` does not restore blocked rights. Give these commands the access key in place of the ID, because the client has a different ID.
+   10. Start hivemind-core.
+   11. If the application passes `crypto_key` to the client, remove `crypto_key` from the application. The server does not have that key after step 6, so it refuses an application that uses it. A client that has a password does not need it.
+   12. On the client, run `hivemind-client --app <name> set-identity --password <password>`. It also clears the PSK cache. For an application that reads the shared file, write `--shared` in place of `--app <name>`. If the application passes the password to the client itself, change it there and do not run this command.
+   13. Wait one minute, then start the applications again. Without the wait, hivemind-core can refuse the access key if an application used the wrong password before you stopped it.
 
 ## The handshake
 
@@ -55,7 +63,7 @@ The hub sends `HELLO` and `HANDSHAKE` in cleartext. `HANDSHAKE` lists the hub's 
 
 In the legacy handshake, the client and the server each send an envelope: a random number and a hash of the password with that number. The client logs an error and closes the connection when the envelope of the server does not agree with the password, also when the server stores no password for the access key. It also refuses to start with a password that is too weak. [Troubleshooting: the client refuses the legacy handshake](troubleshooting.md#the-client-refuses-the-legacy-handshake) has the messages and the repair.
 
-The sync, async and HTTP clients of `hivemind-bus-client` 1.3.7a1 and later refuse a server that stores no password for the access key. They also refuse the legacy handshake when the password is weak. Before 1.3.7a1, all three clients can connect to a server that stores no password for the access key, and the async client and the HTTP client can connect with a weak password.
+The sync, async and HTTP clients of `hivemind-bus-client` 1.3.7a1 and later refuse a server that stores no password for the access key. They also refuse the legacy handshake when the password is weak. Do not rely on these checks in an earlier version. For example, a client of version 0.4.4 or 1.3.6a1 can connect with a weak password, and a client of version 1.3.6a1 can connect to a server that stores no password.
 
 The legacy handshake does not authenticate the server:
 

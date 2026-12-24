@@ -90,15 +90,15 @@ ERROR - refusing the legacy handshake: the password of this client is too weak f
 
 A password is too weak when the `zxcvbn` library estimates less than 40 bits. `Password123!` has 15 bits, and a random password of 32 hexadecimal digits has about 105 bits.
 
-First check that the client has the correct host and port. Then do these steps, for both messages:
+First check that the client has the correct host and port. Then do these steps, for both messages. On hivemind-core 4.13.21a1 and later, `add-client` refuses an access key that exists: do step 4 of [Security: steps](security.md#steps) in place of steps 2 to 7.
 
-1. After the second message, make a new password. After the first message, you can keep the password of the client:
+1. After the second message, or to change the password, make a new password. After the first message, you can keep the password of the client:
 
    ```bash
    python3 -c "import secrets; print(secrets.token_hex(16))"
    ```
 
-2. On the server, show the name, the administrator status (`is_admin`), the full access key and the encryption key (`crypto_key`) of the client:
+2. On the server, show the name, the administrator status (`is_admin`) and the full access key of the client:
 
    ```bash
    hivemind-core export-clients
@@ -107,15 +107,15 @@ First check that the client has the correct host and port. Then do these steps, 
    Do not copy the key from `list-clients`. In a terminal of 80 columns, that command shortens the key, and `add-client` with the short key makes a second client.
 
 3. Stop hivemind-core. A server that runs can write the old password back.
-4. Store the password on the server. On hivemind-core 4.0.0, `add-client` with the access key of a registered client replaces its password:
+4. Store the password on the server. From hivemind-core 4.0.0 to 4.13.20a1, `add-client` with the access key of a registered client replaces its password:
 
    ```bash
    hivemind-core add-client --name <client name> --access-key <key> --password <password>
    ```
 
-   This command also replaces the name and the encryption key of the client. A client that connects with a password does not need the encryption key, unless the application also passes `crypto_key` to the client. For such an application, add `--crypto-key <key>` with the value of `crypto_key` from `export-clients`. Without it, `add-client` makes a new key, and the application cannot connect when it uses the async client or the HTTP client.
+   This command also replaces the name and the encryption key of the client. A client that connects with a password does not need the encryption key, unless the application also passes `crypto_key` to the client. For such an application, add `--crypto-key <key>` with the value that the application passes. Without it, `add-client` makes a new key, and the application can fail to connect.
 
-   The command also removes the administrator status, so add `--admin True` when `is_admin` was `True`. It keeps the permitted message types and the blacklists.
+   The command also removes the administrator status, so add `--admin true` when `is_admin` was `True`. It keeps the permitted message types and the blacklists.
 
 5. Start hivemind-core.
 6. Store the same password on the client. If the application passes the password to the client itself, change it there and do not run this command:
