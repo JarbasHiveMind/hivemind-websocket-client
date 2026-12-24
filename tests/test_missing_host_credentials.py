@@ -23,7 +23,7 @@ def test_missing_host_reports_identity_error(tmp_path, command, extra):
     identity.save()
 
     with patch.object(scripts, "_node_identity", return_value=identity), \
-         patch.object(scripts, "HiveMessageBusClient") as client:
+         patch.object(scripts, "_Client") as client:
         result = CliRunner().invoke(
             scripts.hmclient_cmds, ["--app", "test-app", command] + extra)
 

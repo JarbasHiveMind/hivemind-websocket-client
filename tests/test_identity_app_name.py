@@ -93,7 +93,7 @@ def test_connecting_commands_hand_the_application_identity_to_the_client(command
     """
     from hivemind_bus_client import scripts
     with patch.object(scripts, "NodeIdentity") as node_identity, \
-         patch.object(scripts, "HiveMessageBusClient") as client:
+         patch.object(scripts, "_Client") as client:
         identity = node_identity.return_value
         identity.access_key = "sat-key"
         identity.password = "correct-horse-battery-staple-92"

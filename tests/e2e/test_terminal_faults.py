@@ -8,10 +8,11 @@ import threading
 import time
 
 import pytest
+from click.testing import CliRunner
 from hivescope import TopologyBuilder
+from json_database import JsonConfigXDG
 
 from hivemind_bus_client import scripts
-from hivemind_bus_client.client import HiveMessageBusClient
 
 KEY = "terminal-key"
 PASSWORD = "terminal-horse-battery-staple-92"
@@ -23,10 +24,11 @@ def hive():
     """Start a server on a free port, and stop it at the end."""
     builders = []
 
-    def start(allowed=(QUESTION, "speak")):
+    def start(allowed=(QUESTION, "speak"), port=None):
         builder = TopologyBuilder()
         master = builder.add_master("M0", use_loopback=True)
         master.register_satellite(KEY, password=PASSWORD, allowed_types=list(allowed))
+        master.network_protocol.port = port or 0
         builder.start_all()
         builders.append(builder)
         master.port = int(master.network_protocol.url.rstrip("/").rsplit(":", 1)[1])
@@ -47,7 +49,7 @@ def terminal(monkeypatch, capsys):
     """
     made, opened = [], []
 
-    class Client(HiveMessageBusClient):
+    class Client(scripts._Client):
         def on_open(self, *args):
             opened.append(1)
             super().on_open(*args)
@@ -56,9 +58,10 @@ def terminal(monkeypatch, capsys):
             super().__init__(*args, **kwargs)
             made.append(self)
 
-    monkeypatch.setattr(scripts, "HiveMessageBusClient", Client)
+    monkeypatch.setattr(scripts, "_Client", Client)
 
-    def run(port, *steps, password=PASSWORD, scheme="ws", timeout=60):
+    def run(port, *steps, password=PASSWORD, scheme="ws", timeout=60, app="terminal-test",
+            command_line=None):
         steps = iter(steps)
         exit_code = []
 
@@ -71,8 +74,8 @@ def terminal(monkeypatch, capsys):
 
         def command():
             try:
-                scripts.hmclient_cmds.main([
-                    "--app", "terminal-test", "terminal", "--key", KEY,
+                scripts.hmclient_cmds.main(command_line or [
+                    "--app", app, "terminal", "--key", KEY,
                     "--password", password, "--host", f"{scheme}://127.0.0.1",
                     "--port", str(port)])
             except SystemExit as end:
@@ -93,11 +96,26 @@ def terminal(monkeypatch, capsys):
         client.close()
 
 
+@pytest.fixture
+def config(tmp_path, monkeypatch):
+    """An empty configuration folder of the user."""
+    # conftest.py gives NodeIdentity one folder for the whole suite
+    monkeypatch.setattr("hivemind_bus_client.identity.JsonConfigXDG", JsonConfigXDG)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+
+
 def _until(condition, timeout=15):
     end = time.monotonic() + timeout
     while not condition() and time.monotonic() < end:
         time.sleep(0.02)
     assert condition()
+
+
+def _check_identity(*credentials):
+    for command in (["set-identity", "--key", KEY, *credentials], ["test-identity"]):
+        result = CliRunner().invoke(scripts.hmclient_cmds, ["--app", "sat", *command])
+    return result
 
 
 def test_a_denied_question_names_the_command_once(hive, terminal):
@@ -142,18 +160,38 @@ def test_a_refusal_during_the_session_ends_with_an_error(hive, terminal):
 
 def test_a_wrong_password_stops_at_the_first_attempt_and_names_the_wait(hive, terminal):
     master = hive()
-    for _ in range(8):
+    for attempt in range(8):
         terminal.opened.clear()
         code, shown = terminal(master.port, password="other-horse-battery-staple-41")
         assert code == 1
         assert "Traceback" not in shown
         assert len(shown.splitlines()) == 1, shown
-        if "too many failed handshakes" in shown:
+        if attempt and "too many failed handshakes" in shown:
             break
         assert "the password is wrong" in shown
         # the client can connect again before the command reads the cause
         assert len(terminal.opened) <= 2
     assert "wait 60 seconds" in shown
+
+
+def test_the_check_of_the_identity_names_a_server_with_no_tls(config, monkeypatch):
+    monkeypatch.setattr(scripts, "TLS_TIMEOUT", 1)
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        result = _check_identity("--password", PASSWORD, "--host", "wss://127.0.0.1",
+                                 "--port", str(server.getsockname()[1]))
+    assert result.exit_code == 1
+    assert "no TLS connection to wss://127.0.0.1" in result.output
+
+
+def test_the_check_of_the_identity_names_the_wait(hive, config):
+    port = str(hive().port)
+    for _ in range(8):
+        result = _check_identity("--password", "other-horse-battery-staple-41",
+                                 "--host", "ws://127.0.0.1", "--port", port)
+        assert result.exit_code == 1
+        if "too many failed handshakes" in result.output:
+            break
+    assert "wait 60 seconds" in result.output
 
 
 def test_a_server_with_no_tls_is_named(terminal, monkeypatch):
@@ -165,3 +203,135 @@ def test_a_server_with_no_tls_is_named(terminal, monkeypatch):
     assert "no TLS connection to wss://127.0.0.1" in shown
     assert "use ws://" in shown
     assert len(shown.splitlines()) == 1
+
+
+def _close_each_session(master, code, reason):
+    """Let the server close each connection at the end of its handshake.
+
+    Returns a function that ends this.
+    """
+    protocol = master.hm_protocol
+    finish = protocol._finish_noise_handshake
+    protocol._finish_noise_handshake = lambda client: client.disconnect(code, reason)
+    return lambda: setattr(protocol, "_finish_noise_handshake", finish)
+
+
+def test_a_second_identity_with_the_same_key_gets_the_reason_and_the_repair(
+        hive, terminal, config):
+    port = str(hive().port)
+    credentials = ["--key", KEY, "--password", PASSWORD,
+                   "--host", "ws://127.0.0.1", "--port", port]
+    code, shown = terminal(port, command_line=["terminal", *credentials])
+    assert (code, shown.splitlines()[0]) == (0, "== connected to HiveMind")
+    CliRunner().invoke(scripts.hmclient_cmds, ["--shared", "set-identity", *credentials],
+                       catch_exceptions=False)
+
+    code, shown = terminal(port, "question", command_line=["terminal"])
+    assert code == 1
+    assert "client Noise static key contradicts the pinned key" in shown
+    assert "hivemind-core reset-noise-pin <client id>" in shown
+    assert "a new access key" in shown
+    assert "password" not in shown
+    assert len(shown.splitlines()) == 1, shown  # not "== connected"
+
+    checked = CliRunner().invoke(scripts.hmclient_cmds, ["test-identity"])
+    assert checked.exit_code == 1
+    assert "hivemind-core reset-noise-pin <client id>" in checked.output
+    assert "password" not in checked.output
+
+
+def test_a_reason_that_the_server_repeats_stops_the_terminal(hive, terminal):
+    master = hive()
+    _close_each_session(master, 1008, "not on this server")
+    code, shown = terminal(master.port, "question")
+    assert code == 1
+    assert "== connected" not in shown
+    assert "Error: HiveMind refused this identity: not on this server" in shown
+    assert len(shown.splitlines()) == 1, shown
+    assert len(terminal.opened) == 2
+
+
+def test_a_reason_that_can_pass_is_shown_until_the_server_accepts(hive, terminal):
+    master = hive()
+    accept = _close_each_session(master, 1011, "client database unavailable")
+
+    def repair():
+        _until(lambda: len(terminal.opened) >= 2, 30)
+        accept()
+
+    threading.Thread(target=repair, daemon=True).start()
+    code, shown = terminal(master.port)
+    assert code == 0
+    assert shown.count("HiveMind closed the connection: 'client database "
+                       "unavailable'. The client tries to connect again.") == 1
+    assert shown.count("== connected") == 1
+
+
+@pytest.mark.parametrize("reason, line", [
+    ("", "connection to HiveMind lost, the client tries to connect again."),
+    ("maintenance", "HiveMind closed the connection: 'maintenance'. "
+                    "The client tries to connect again."),
+])
+def test_a_lost_connection_and_the_new_one_are_shown(hive, terminal, reason, line):
+    master = hive()
+    heard = threading.Event()
+    master.agent_protocol.bus.once(QUESTION, lambda message: heard.set())
+
+    def drop():
+        client = terminal.clients[0]
+        client.retry = 0.1
+        for connection in list(master.hm_protocol.clients.values()):
+            connection.disconnect(1011, reason)
+        _until(lambda: len(terminal.opened) == 2)
+        _until(client.handshake_event.is_set)
+        time.sleep(1)  # the line comes after the answer of the server
+
+    code, shown = terminal(master.port, drop, "question", lambda: heard.wait(15))
+    assert code == 0
+    assert heard.is_set()
+    assert shown.splitlines()[:3] == [
+        "== connected to HiveMind", line, "== connected to HiveMind again"]
+
+
+def test_the_terminal_waits_for_a_server_that_starts_later(hive, terminal):
+    with socket.create_server(("127.0.0.1", 0)) as unused:
+        port = unused.getsockname()[1]
+    late = threading.Thread(target=lambda: (time.sleep(8), hive(port=port)), daemon=True)
+    late.start()
+    code, shown = terminal(port)
+    late.join(15)
+    assert code == 0
+    assert shown.count(f"no connection to ws://127.0.0.1:{port} yet") == 1
+    assert "== connected to HiveMind\n" in shown
+
+
+def _send_one(terminal, master, command):
+    return terminal(master.port, command_line=[
+        "--app", "terminal-test", command, "--key", KEY, "--password", PASSWORD,
+        "--host", "ws://127.0.0.1", "--port", str(master.port), "--siteid", "kitchen",
+        "--msg", QUESTION, "--payload", '{"utterances": ["one"]}'])
+
+
+@pytest.mark.parametrize("command", ["send-mycroft", "escalate"])
+def test_one_message_that_the_server_denies_is_an_error(hive, terminal, command):
+    master = hive(allowed=["speak"])
+    master.hm_protocol.identity.site_id = "kitchen"
+    code, shown = _send_one(terminal, master, command)
+    assert code == 1
+    assert ("Error: HiveMind denied 'recognizer_loop:utterance': to allow it, run this on "
+            "the server: hivemind-core allow-msg recognizer_loop:utterance") in shown
+
+
+def test_a_command_that_the_server_ends_shows_the_reason(hive, terminal):
+    master = hive()
+    connected = master.hm_protocol._finish_noise_handshake
+
+    def forbid(client):
+        connected(client)
+        client.resolve_user(master.hm_protocol.db).can_escalate = False
+
+    master.hm_protocol._finish_noise_handshake = forbid
+    code, shown = _send_one(terminal, master, "escalate")
+    assert code == 1
+    assert ("Error: HiveMind did not confirm the message: "
+            "'ESCALATE is not allowed for this client'") in shown

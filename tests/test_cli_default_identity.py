@@ -12,7 +12,6 @@ from click.testing import CliRunner
 from test_no_cleartext_before_handshake import KEY, PASSWORD, _WebsocketMaster
 
 from hivemind_bus_client import scripts
-from hivemind_bus_client.client import HiveMessageBusClient
 from hivemind_bus_client.identity import NodeIdentity
 
 SHARED = "_identity.json"
@@ -39,12 +38,12 @@ def server(tmp_path):
 def clients(monkeypatch):
     made = []
 
-    class Client(HiveMessageBusClient):
+    class Client(scripts._Client):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             made.append(self)
 
-    monkeypatch.setattr(scripts, "HiveMessageBusClient", Client)
+    monkeypatch.setattr(scripts, "_Client", Client)
     return made
 
 
@@ -83,8 +82,9 @@ def test_the_file_that_a_command_reads_and_writes(
     client = clients[0]
     assert client.identity.IDENTITY_FILE.path == str(config / used)
     assert Path(client.identity.noise_key).parent == (config / used).parent
-    assert client.key == {"_identity.json": "shared", APP: "app-sat"}.get(used, KEY) \
-        if stored else KEY
+    assert client.key == {OWN: KEY, SHARED: "shared", APP: "app-sat"}[used]
+    assert client.identity.app_name == {
+        OWN: "hivemind-client", SHARED: None, APP: "sat"}[used]
     assert _files_with_a_pin(config) == [used]
 
 
