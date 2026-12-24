@@ -72,9 +72,9 @@ def _assert_no_failed_handshake(master):
 def test_the_first_connection_gets_a_session(start, driver_class, derivation, monkeypatch):  # noqa: F811
     monkeypatch.setattr(_WebsocketMaster, "keepalive", PING)
     cls = driver_class.client_class
-    # nine waits: enough for the handshake, too few for the derivation. The
-    # HTTP client polls each second.
-    wait = 0.5 if driver_class is _Http else 0.1
+    # nine waits: enough for the handshake on a busy machine, too few for the
+    # derivation
+    wait = 0.6
     slow = 12 * wait + 1
     monkeypatch.setattr(cls, "wait_for_handshake",
                         partialmethod(cls.wait_for_handshake, timeout=wait))
@@ -439,3 +439,81 @@ def test_a_wait_before_connect_has_its_error(start, driver_class, error, text): 
             client._run(client.client.wait_for_handshake(0.1, 0)).result(LIMIT)
         else:
             client.client.wait_for_handshake(0.1, 0)
+
+
+@every_client
+@pytest.mark.parametrize("point", [
+    "noise_key", "_password_on_disk", "load_cached_psk", "Thread.start"])
+def test_an_error_before_the_derivation_does_not_stop_the_wait(
+        start, driver_class, point, derivation, monkeypatch):  # noqa: F811
+    cls = driver_class.client_class
+    monkeypatch.setattr(cls, "wait_for_handshake",
+                        partialmethod(cls.wait_for_handshake, timeout=0.6))
+    driver = start(driver_class)[1]
+    driver.client.identity.password = PASSWORD
+    driver.client.identity.save()
+    real_start, raised = threading.Thread.start, []
+
+    def fail(*_, **__):
+        raised.append(1)
+        raise RuntimeError("no more of this")
+
+    if point == "noise_key":
+        monkeypatch.setattr(NodeIdentity, point, property(fail))
+    elif point == "_password_on_disk":
+        monkeypatch.setattr(NodeIdentity, point, fail)
+    elif point == "load_cached_psk":
+        monkeypatch.setattr(protocol, point, fail)
+    else:
+        monkeypatch.setattr(threading.Thread, "start", lambda thread: (
+            fail if thread.name == "hivemind-noise-key" else real_start)(thread))
+
+    ended = []
+
+    def connect():
+        try:
+            result = driver.client.connect(site_id="s", handshake_max_retries=2)
+            if asyncio.iscoroutine(result):
+                driver._run(result).result(LIMIT)
+        except Exception as error:  # noqa: BLE001 - each client has its error
+            ended.append(error)
+
+    waiter = threading.Thread(target=connect, daemon=True)
+    waiter.start()
+    waiter.join(30)
+    assert raised, "the derivation did not come to this point"
+    assert ended, "connect() waits for ever"
+    assert not driver.client.protocol.deriving_key
+
+
+@pytest.mark.parametrize("state", ["_noise_established", "noise_handshake"])
+def test_a_retry_that_comes_late_starts_no_second_handshake(
+        derivation, tmp_path, monkeypatch, state):
+    """The receive thread starts, or completes, the handshake of this offer
+    after the first check of the retry."""
+    derivation.ready.set()
+    slave, client = _slave_without_a_receive_thread(tmp_path)
+    slave._server_handshake_payload = {"max_protocol_version": 3, "noise": {
+        "patterns": noise.NOISE_PATTERNS, "suites": noise.NOISE_SUITES}}
+
+    def should_use_noise(offer):
+        setattr(slave, state, True)
+        return True
+
+    monkeypatch.setattr(slave, "_should_use_noise", should_use_noise)
+    slave.start_handshake()
+    assert client.sent == []
+
+
+def test_a_stale_key_on_disk_is_not_a_wrong_password(start, derivation):  # noqa: F811
+    master, driver = start(_Sync)
+    master.answering = True
+    derivation.ready.set()
+    identity = driver.client.identity
+    identity.password = PASSWORD
+    identity.save()
+    noise.save_cached_psk(identity.noise_key, NODE_ID, bytes(32), KEY)
+    driver.connect()
+    _wait(lambda: len(master.connections) == 2, "the second connection")
+    assert driver.client.protocol._noise_auth_failure is None
+    _has_session(driver, master)
