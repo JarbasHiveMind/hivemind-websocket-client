@@ -178,8 +178,8 @@ def test_a_retry_during_a_slow_derivation_keeps_the_first_handshake(identity):
         finally:
             retry_settled.set()
 
-    def start(self, payload, *args):
-        start_noise(self, payload, *args)
+    def start(self, payload, *args, **kwargs):
+        start_noise(self, payload, *args, **kwargs)
         first_message_sent.set()
 
     def hold_the_retry_message(self, message):
