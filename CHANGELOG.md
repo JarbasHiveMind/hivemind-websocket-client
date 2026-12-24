@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.25a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.25a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.24a1...1.3.25a1)
+
+**Fixed bugs:**
+
+- async client: connect\(\) never returns after a failed KKpsk0, and never retries with XXpsk2 [\#348](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/348)
+
+**Merged pull requests:**
+
+- fix: name a wrong password in the async client [\#427](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/427) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.24a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.24a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.23a1...1.3.24a1)
