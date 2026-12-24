@@ -76,7 +76,7 @@ The Noise key file is named after `name` in the identity. With no `name`, the na
 | `name` | your code | Node label, and the stem of the Noise key file name |
 | `noise_key` | your code | Path of the Noise static key, when not the default |
 | `pinned_noise_keys` | first handshake | Server Noise keys, see [Security](security.md#server-key-pinning) |
-| `trusted_keys` | `add_trusted_key()` | Peers whose PROPAGATE, CASCADE and INTERCOM messages reach the bus |
+| `trusted_keys` | `add_trusted_key()` | Peers whose PROPAGATE and INTERCOM messages reach the bus |
 
 The client reads the credentials from the identity only as a fallback. It never writes credentials back to the identity, and it keeps the Noise PSK of a passed password in memory only.
 
