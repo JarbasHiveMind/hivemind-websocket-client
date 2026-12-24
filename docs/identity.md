@@ -124,12 +124,16 @@ identity saved: /home/user/hm-demo/config/hivemind/_identity.json
 Error: No such option '--shared'. Did you mean '--siteid'?
 ```
 
+### The command line without `--app`
+
+When there is no `--app`, no `--shared` and no shared file, each `hivemind-client` command that connects uses `NodeIdentity(app_name="hivemind-client")`, so a first command with `--key`, `--password` and `--host` works on a new machine. When a shared file exists, the command reads that file.
+
 ## The refusal
 
-With no `app_name` and no shared file, `save()`, `create_keys()` and `connect()` raise `ValueError` before they write anything. A bare `hivemind-client set-identity` on a box with no shared file fails in the same way:
+With no `app_name` and no shared file, `save()`, `create_keys()` and `connect()` raise `ValueError` before they write anything. The error is `SharedIdentityRefused`, a subclass of `ValueError`. A bare `hivemind-client set-identity` on a box with no shared file prints it and stops with exit code 1:
 
 ```text
-ValueError: refusing to write a private key beside the shared /home/user/hm-demo/config/hivemind/_identity.json: HIVEMIND-CRYPTO-1 §2 forbids an identity location shared by every application of this user. Give this application a name, NodeIdentity(app_name="<your-app>") or 'hivemind-client --app <your-app> set-identity ...', or provision the shared file deliberately with 'hivemind-client --shared set-identity ...'
+Error: refusing to write a private key beside the shared /home/user/hm-demo/config/hivemind/_identity.json: HIVEMIND-CRYPTO-1 §2 forbids an identity location shared by every application of this user. Give this application a name, NodeIdentity(app_name="<your-app>") or 'hivemind-client --app <your-app> set-identity ...', or provision the shared file deliberately with 'hivemind-client --shared set-identity ...'
 ```
 
 `save()` gives the same message with `refusing to create`. To fix it, do one of these:

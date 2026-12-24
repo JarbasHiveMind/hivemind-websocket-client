@@ -8,7 +8,7 @@ from poorman_handshake.asymmetric.utils import export_RSA_key, create_RSA_key
 from json_database import JsonConfigXDG, JsonStorage
 from ovos_utils.log import LOG
 from ovos_utils.xdg_utils import xdg_config_home
-from hivemind_bus_client.exceptions import IdentityFileCorrupted
+from hivemind_bus_client.exceptions import IdentityFileCorrupted, SharedIdentityRefused
 from hivemind_bus_client.util import check_password
 from typing import Dict, List, Optional
 
@@ -560,7 +560,7 @@ class NodeIdentity:
         directory, in the shared path a refused save then declined to use.
         """
         if self.refuses_to_create_shared and not isfile(self.IDENTITY_FILE.path):
-            raise ValueError(
+            raise SharedIdentityRefused(
                 f"refusing to {verb} the shared {self.IDENTITY_FILE.path}: "
                 f"HIVEMIND-CRYPTO-1 §2 forbids an identity location shared by "
                 f"every application of this user. Give this application a "

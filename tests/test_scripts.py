@@ -227,8 +227,18 @@ class TestARoutingCommandSendsAnEnvelope(unittest.TestCase):
         class _Node:
             def __init__(self, *a, **kw):
                 self.connected_event = unittest.mock.MagicMock()
+                self.emitter = unittest.mock.MagicMock()
 
             def connect(self, *a, **kw):
+                pass
+
+            def wait_for_handshake(self, **kw):
+                pass
+
+            def server_answers(self):
+                return True
+
+            def on_mycroft(self, *a):
                 pass
 
             def emit(self, message):
@@ -244,7 +254,7 @@ class TestARoutingCommandSendsAnEnvelope(unittest.TestCase):
             identity.save()
             with patch("hivemind_bus_client.scripts._node_identity",
                        return_value=identity), \
-                 patch("hivemind_bus_client.scripts.HiveMessageBusClient",
+                 patch("hivemind_bus_client.scripts._Client",
                        _Node):
                 result = CliRunner().invoke(
                     command, ["--msg", "speak",
