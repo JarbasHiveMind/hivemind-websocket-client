@@ -507,9 +507,11 @@ def test_a_retry_that_comes_late_starts_no_second_handshake(
 
 
 def test_a_direct_start_needs_no_key_job(derivation, tmp_path):
-    """The tests of hivemind-core wrap and call this method."""
+    """It takes the job itself, and a second call starts nothing."""
     derivation.ready.set()
     slave, client = _slave_without_a_receive_thread(tmp_path)
+    slave.start_noise_handshake({"max_protocol_version": 3, "noise": {
+        "patterns": noise.NOISE_PATTERNS, "suites": noise.NOISE_SUITES}})
     slave.start_noise_handshake({"max_protocol_version": 3, "noise": {
         "patterns": noise.NOISE_PATTERNS, "suites": noise.NOISE_SUITES}})
     assert [message.msg_type for message in client.sent] == ["shake"]

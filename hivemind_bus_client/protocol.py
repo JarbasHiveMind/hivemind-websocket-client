@@ -410,7 +410,7 @@ class HiveMindSlaveProtocol:
     _server_handshake_payload: Optional[dict] = field(default=None, repr=False)
     # Names the start of a Noise handshake that this connection waits for. A
     # closed connection takes the name away, and that start then sends nothing.
-    # Only _begin_noise_handshake sets it, and _own_key_job releases it.
+    # Only _take_key_job sets it, and _own_key_job releases it.
     _key_job: Optional[object] = field(default=None, repr=False)
     # Message 1 on its way to the socket of the async client
     _message_1: Optional[asyncio.Future] = field(default=None, repr=False)
@@ -679,13 +679,21 @@ class HiveMindSlaveProtocol:
         cannot derive it earlier. A key that is in memory or on disk is used
         at once.
         """
+        self._take_key_job(lambda job: self._get_key(job, server_payload),
+                           offer=server_payload)
+
+    def _take_key_job(self, step: Callable[[object], bool],
+                      offer: Optional[dict] = None):
+        """Make this start the only one of the connection, and run its first
+        step. With ``offer``, only when that is the offer of the connection."""
         with self.connection_lock:
             if (self.deriving_key or self._noise_established
                     or self.noise_handshake is not None
-                    or server_payload is not self._server_handshake_payload):
+                    or offer is not None
+                    and offer is not self._server_handshake_payload):
                 return  # it started already, or the connection closed
             job = self._key_job = object()
-        self._own_key_job(job, lambda: self._get_key(job, server_payload))
+        self._own_key_job(job, lambda: step(job))
 
     def _own_key_job(self, job: object, step: Callable[[], bool]):
         """Run one step of a start, and release ``job`` after it.
@@ -783,9 +791,13 @@ class HiveMindSlaveProtocol:
 
         Without ``psk`` this derives the key on the calling thread.
         ``psk_from_cache`` says that ``psk`` was on disk, where it can be the
-        key of an earlier password. The caller holds ``connection_lock``.
+        key of an earlier password.
         """
         job = self._key_job
+        if job is None:  # a direct call, not a step of a start
+            self._take_key_job(lambda _: self.start_noise_handshake(
+                server_payload, psk, psk_from_cache))
+            return
         node_id = self.internal_protocol.node_id
         noise_params = server_payload.get("noise") or {}
         pinned = self._kk_candidate_pin()
