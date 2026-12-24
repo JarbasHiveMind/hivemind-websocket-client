@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.20a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.20a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.19a1...1.3.20a1)
+
+**Merged pull requests:**
+
+- fix: keep the credentials of an application in reset-pgp [\#426](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/426) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.19a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.19a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.18a1...1.3.19a1)
@@ -366,10 +374,6 @@
 ## [1.2.3a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.3a1) (2026-09-19)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.2a1...1.2.3a1)
-
-**Merged pull requests:**
-
-- fix: a client built without identity= says it presents the shared identity [\#288](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/288) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.2a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.2a1) (2026-09-18)
 
