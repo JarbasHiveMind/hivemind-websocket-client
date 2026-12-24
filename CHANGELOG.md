@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.24a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.24a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.23a1...1.3.24a1)
+
+**Closed issues:**
+
+- NodeIdentity writes the keys of a named application into the shared identity file [\#448](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/448)
+
+**Merged pull requests:**
+
+- fix: keep a write of an application out of the shared identity [\#454](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/454) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.23a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.23a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.22a1...1.3.23a1)
@@ -362,10 +374,6 @@
 ## [1.2.8a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.8a1) (2026-09-26)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.7a1...1.2.8a1)
-
-**Merged pull requests:**
-
-- fix: escalate and propagate send a deliverable nested envelope [\#300](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/300) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.7a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.7a1) (2026-09-26)
 
