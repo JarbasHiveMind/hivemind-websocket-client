@@ -3,7 +3,7 @@ import pytest
 
 from hivescope import Link, TopologyBuilder
 
-from hivemind_bus_client.decorators import on_propagate
+from hivemind_bus_client.decorators import on_propagate, on_third_party
 from hivemind_bus_client.message import HiveMessage
 
 PAYLOAD = {"app": "chess", "move": "e4"}
@@ -20,10 +20,7 @@ def hive():
     topology.stop_all()
 
 
-@pytest.mark.xfail(strict=True, raises=ImportError,
-                   reason="hivemind-websocket-client#431")
 def test_the_server_sends_a_third_party_message_to_one_satellite(hive):
-    from hivemind_bus_client.decorators import on_third_party
     master, first, second = hive
     got_first, got_second = [], []
 
@@ -42,8 +39,6 @@ def test_the_server_sends_a_third_party_message_to_one_satellite(hive):
     assert got_second == []
 
 
-@pytest.mark.xfail(strict=True, raises=ValueError,
-                   reason="hivemind-websocket-client#431")
 def test_a_propagated_third_party_message_reaches_the_other_satellite(hive):
     master, first, second = hive
     got_first, got_second = [], []

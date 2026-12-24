@@ -287,6 +287,26 @@ def on_rendezvous(payload_type: str,
     return wrapped_handler
 
 
+def on_third_party(bus: 'HiveMessageBusClient') -> Callable:
+    """Decorator: register the wrapped function for ``THIRDPRTY`` messages.
+
+    The handler gets the whole ``HiveMessage``; the application defines its
+    payload. A ``THIRDPRTY`` message inside a routing type reaches the
+    decorator of that type instead, for example ``on_propagate("3rdparty", bus)``.
+
+    Args:
+        bus: The bus to register on.
+    """
+    def wrapped_handler(func: Callable) -> Callable:
+        waiter = HiveMessageListener(bus=bus,
+                                     message_type=HiveMessageType.THIRDPRTY)
+        waiter.add_handler(func)
+        waiter.listen()
+        func.shutdown = waiter.shutdown
+        return func
+    return wrapped_handler
+
+
 def on_payload(message_type: Union[HiveMessageType, str],
                payload_type: str,
                bus: 'HiveMessageBusClient') -> Callable:

@@ -24,9 +24,7 @@ PROTOCOL_VERSION = 1  # integer, a version increase signals new functionality ad
 # exactly. A receiver MUST reject a frame carrying an unassigned 5-bit
 # code as malformed; every code in this map is assigned and round-trips,
 # and every other code is unassigned and is rejected by
-# _decode_bitstring_v1. Code 11 was THIRDPRTY, which is now removed and
-# stays reserved; do not reuse it. A new type takes the next free code
-# from 13.
+# _decode_bitstring_v1. A new type takes the next free code from 13.
 _INT2TYPE = {0: HiveMessageType.HANDSHAKE,
              1: HiveMessageType.BUS,
              2: HiveMessageType.SHARED_BUS,
@@ -38,6 +36,7 @@ _INT2TYPE = {0: HiveMessageType.HANDSHAKE,
              8: HiveMessageType.CASCADE,
              9: HiveMessageType.PING,
              10: HiveMessageType.RENDEZVOUS,
+             11: HiveMessageType.THIRDPRTY,
              12: HiveMessageType.BINARY}
 
 _TYPE2INT = {v: k for k, v in _INT2TYPE.items()}

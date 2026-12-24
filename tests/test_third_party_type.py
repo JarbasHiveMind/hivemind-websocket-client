@@ -11,8 +11,6 @@ from hivemind_bus_client.serialization import decode_bitstring, get_bitstring
 PAYLOAD = {"app": "chess", "move": "e4"}
 
 
-@pytest.mark.xfail(strict=True, raises=ValueError,
-                   reason="hivemind-websocket-client#431")
 def test_a_third_party_message_is_built_and_read_back():
     message = HiveMessage("3rdparty", PAYLOAD)
 
@@ -22,8 +20,6 @@ def test_a_third_party_message_is_built_and_read_back():
     assert read.payload == PAYLOAD
 
 
-@pytest.mark.xfail(strict=True, raises=ValueError,
-                   reason="hivemind-websocket-client#431")
 def test_a_binary_frame_carries_the_type_as_code_11():
     frame = get_bitstring("3rdparty", PAYLOAD, compressed=False)
 
@@ -35,8 +31,6 @@ def test_a_binary_frame_carries_the_type_as_code_11():
     assert read.payload == PAYLOAD
 
 
-@pytest.mark.xfail(strict=True, raises=ValueError,
-                   reason="hivemind-websocket-client#431")
 def test_a_third_party_frame_without_a_payload_is_refused():
     assert HiveMessage.from_wire({"msg_type": "3rdparty", "payload": {}}).payload == {}
 

@@ -83,9 +83,10 @@ The encoder writes `{}` when there is no metadata. The decoder reads a metadata 
 | 8 | `CASCADE` |
 | 9 | `PING` |
 | 10 | `RENDEZVOUS` |
+| 11 | `THIRDPRTY` |
 | 12 | `BINARY` |
 
-Code 11 was `THIRDPRTY`, which is removed. Code 11 and codes 13 to 31 have no type. A new type takes the next free code from 13, never 11. `INTERCOM` has no code, so it always travels as text, and `get_bitstring()` raises `ValueError` for it. `BINARY_ENCODABLE_TYPES` is the set of the types that have a code.
+Codes 13 to 31 have no type. A new type takes the next free code from 13. `INTERCOM` has no code, so it always travels as text, and `get_bitstring()` raises `ValueError` for it. `BINARY_ENCODABLE_TYPES` is the set of the types that have a code.
 
 The binary subtypes are in [Messages](messages.md#binary-payloads).
 
