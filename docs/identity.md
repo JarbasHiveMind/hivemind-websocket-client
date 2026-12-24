@@ -100,6 +100,8 @@ The fallback warning names the fix:
 WARNING - 'kitchen-sat' has no identity file at /home/user/hm-demo/config/hivemind/kitchen-sat/_identity.json and reads the shared /home/user/hm-demo/config/hivemind/_identity.json. HIVEMIND-CRYPTO-1 §2 wants one identity per application: run 'hivemind-client --app kitchen-sat set-identity ...' to give it one
 ```
 
+The first `save()` or `create_keys()` of such an application gives it its own file and leaves the shared file as it is. The new file has the shared values and the changes of the application, and it names the same Noise key file, because the hub accepts one Noise key for each access key. With another access key, the application gets another Noise key. A server key that the client pins goes to the shared file until the application has its own file.
+
 A client built without `identity=` uses `NodeIdentity()` and logs that it uses the shared file.
 
 ### Provision the shared file

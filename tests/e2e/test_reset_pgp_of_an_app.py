@@ -143,7 +143,8 @@ def test_a_shared_identity_without_a_noise_key_stops_the_command(
     assert isinstance(result.exception, SystemExit), repr(result.exception)
     assert result.exit_code == 1
     assert "Connect one time first" in result.output
-    assert "hivemind-client --app sat set-identity --key" in result.output
+    assert ("hivemind-client --app sat set-identity --key <key> "
+            "--password <password> --host <host>") in result.output
     assert len(result.output.splitlines()) == 1
     assert _files(config) == unused
     assert not (config / "sat" / "_identity.json").exists()
