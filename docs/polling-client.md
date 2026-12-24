@@ -52,7 +52,7 @@ speak {'utterance': 'you said hello over http'}
    In `server.json`, add `"hivemind-http-plugin": {"host": "127.0.0.1", "port": 15679}` under `network_protocol`, then restart `hivemind-core listen`.
 
 2. Build the client with `host` and `port`. The constructor starts a polling thread at once.
-3. Call `connect()`. It posts to `/connect` and waits for the handshake. An HTTP error or an `error` field in the answer raises `ConnectionRefusedError`.
+3. Call `connect()`. It posts to `/connect` and waits for the handshake. An HTTP error or an `error` field in the answer raises `ConnectionRefusedError`. The error gives the reason that the server sends, for example `HiveMind refused the connection: Invalid authorization (HTTP 403)` for an unknown access key.
 4. Send with `emit()`, and listen with `on()` and `on_mycroft()`.
 5. Call `disconnect()` to end the session, and `shutdown()` to stop the polling thread. A thread that `shutdown()` stopped does not start again, so build a new client after it.
 

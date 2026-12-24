@@ -162,8 +162,7 @@ class TestTheConstructorKeepsItsApiDefault(unittest.TestCase):
         # copy of hivemind_bus_client rather than the installed one -- and
         # this cell is then the only one in the suite that does not test what
         # build_tests built. Running from an empty directory leaves the child
-        # with the installed package alone. `-P` does the same thing in one
-        # flag, but it is Python 3.11 and this repository still builds 3.10.
+        # with the installed package alone. `-P` does the same in one flag.
         with tempfile.TemporaryDirectory() as outside_the_repository:
             result = subprocess.run([sys.executable, "-O", "-c", program],
                                     capture_output=True, text=True,
