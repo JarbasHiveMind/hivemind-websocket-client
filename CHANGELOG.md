@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.17a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.17a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.16a1...1.3.17a1)
+
+**Closed issues:**
+
+- two CASCADE questions that overlap get one answer [\#423](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/423)
+- a streamed answer to a CASCADE reaches the bus as one random part [\#422](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/422)
+
+**Merged pull requests:**
+
+- fix: deliver one whole answer to each CASCADE question [\#424](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/424) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.16a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.16a1) (2026-12-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.15a1...1.3.16a1)
@@ -370,17 +383,9 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.21a1...1.1.21a2)
 
-**Merged pull requests:**
-
-- test: drive an in-process satellite through InProcessHiveShim.key \(\#257 follow-up\) [\#279](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/279) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.1.21a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.21a1) (2026-09-17)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.1.20a1...1.1.21a1)
-
-**Merged pull requests:**
-
-- fix: require poorman-handshake 2.0.2a1 for the signature check [\#277](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/277) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.1.20a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.1.20a1) (2026-09-17)
 
