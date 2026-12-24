@@ -1,7 +1,9 @@
 import json
 import os
 import re
-from os.path import basename, dirname, isabs, isdir, isfile, join
+from copy import deepcopy
+from os.path import (basename, commonpath, dirname, isabs, isdir, isfile, join,
+                     normpath, relpath)
 from poorman_handshake.asymmetric.utils import export_RSA_key, create_RSA_key
 from json_database import JsonConfigXDG, JsonStorage
 from ovos_utils.log import LOG
@@ -37,6 +39,9 @@ class NodeIdentity:
     #: True when a named application reads the shared file because it has no
     #: file of its own yet
     uses_shared_fallback = False
+
+    #: True from the move to an own file until its first save
+    _announce_own_file = False
 
     def __init__(self, identity_file: Optional[str] = None,
                  app_name: Optional[str] = None,
@@ -122,6 +127,13 @@ class NodeIdentity:
                         f"'hivemind-client --shared set-identity ...'")
         self.IDENTITY_FILE = identity_file
         self._assert_identity_readable()
+        self._note_shared_values()
+
+    def _note_shared_values(self) -> None:
+        """Remember what an application read from the shared file."""
+        if self.uses_shared_fallback:
+            self._shared_noise_key = self.noise_key
+            self._loaded = deepcopy(dict(self.IDENTITY_FILE))
 
     def _assert_identity_readable(self):
         """Refuse to start with an identity file that exists but did not load.
@@ -206,7 +218,7 @@ class NodeIdentity:
         if not stored:
             return join(base, default_name)
         if not isabs(stored):
-            return join(base, stored)
+            return normpath(join(base, stored))
         if isfile(stored):
             return stored
         # honour it when it could still be created: walk up to the nearest
@@ -379,6 +391,7 @@ class NodeIdentity:
         shared = JsonStorage(self.IDENTITY_FILE.path)
         shared["pinned_noise_keys"] = keys
         shared.store()
+        self._loaded["pinned_noise_keys"] = dict(keys)
 
     @property
     def trusted_keys(self) -> Dict[str, str]:
@@ -476,32 +489,61 @@ class NodeIdentity:
         self._refuse_if_it_would_create_the_shared_file("create")
         self._leave_shared_file()
         self.IDENTITY_FILE.store()
+        if self._announce_own_file:
+            self._announce_own_file = False
+            LOG.warning(
+                f"{self.app_name!r} now has its own identity in "
+                f"{self.IDENTITY_FILE.path}. A change of the shared identity no "
+                f"longer reaches it: change it with "
+                f"'hivemind-client --app {self.app_name} set-identity ...'")
 
     def _leave_shared_file(self) -> None:
         """Move an application that reads the shared file to its own file.
 
-        It keeps the shared values and its unsaved changes, so it can still
-        connect.
+        The unsaved changes move too. When the application got its own file in
+        the meantime, that file is newer than the shared values of this object
+        and only the changes go there.
         """
         if not self.uses_shared_fallback:
             return
-        shared, private_key, noise_key = (
-            self.IDENTITY_FILE, self.private_key, self.noise_key)
+        shared, loaded = self.IDENTITY_FILE, self._loaded
+        changed = [field for field in {**loaded, **shared}
+                   if shared.get(field) != loaded.get(field)]
+        private_key = self.private_key
         own = NodeIdentity(app_name=self.app_name, shared_fallback=False)
-        own.IDENTITY_FILE.update(shared)
-        if own.access_key == JsonStorage(shared.path).get("access_key"):
-            # a server accepts one Noise key for each access key
-            own.noise_key = noise_key
+        if isfile(own.IDENTITY_FILE.path):
+            for field in changed:
+                if field in shared:
+                    own.IDENTITY_FILE[field] = shared[field]
+                else:
+                    own.IDENTITY_FILE.pop(field, None)
         else:
-            own.IDENTITY_FILE.pop("noise_key", None)
-        if isfile(private_key):
-            # a copy: new keys for the shared identity replace that file
-            with open(private_key, "rb") as source:
-                export_RSA_key(source.read(), join(
-                    dirname(own.IDENTITY_FILE.path), _RSA_KEY_NAME))
-            own.private_key = _RSA_KEY_NAME
+            own.IDENTITY_FILE.update(shared)
+            if "noise_key" not in changed:
+                own.IDENTITY_FILE.pop("noise_key", None)
+                if "access_key" not in changed:
+                    # a server accepts one Noise key for each access key
+                    own.noise_key = own._portable(self._shared_noise_key)
+            if isfile(private_key):
+                # a copy: new keys for the shared identity replace that file
+                with open(private_key, "rb") as source:
+                    export_RSA_key(source.read(), join(
+                        dirname(own.IDENTITY_FILE.path), _RSA_KEY_NAME))
+                own.private_key = _RSA_KEY_NAME
+            self._announce_own_file = True
         self.IDENTITY_FILE = own.IDENTITY_FILE
         self.uses_shared_fallback = False
+
+    def _portable(self, key_path: str) -> str:
+        """``key_path`` from the folder of this identity, if it is near it.
+
+        The folders of the applications are in the shared folder, so a copy
+        of that folder keeps the path right.
+        """
+        base = dirname(self.IDENTITY_FILE.path)
+        if commonpath([key_path, dirname(base)]) != dirname(base):
+            return key_path
+        return relpath(key_path, base)
 
     def _refuse_if_it_would_create_the_shared_file(self, verb: str) -> None:
         """Refuse a write that would put this node in the shared location.
@@ -526,6 +568,7 @@ class NodeIdentity:
         Reload the node identity from the identity file.
         """
         self.IDENTITY_FILE.reload()
+        self._note_shared_values()
 
     def _copy_from(self, other: "NodeIdentity") -> None:
         """Take over all that ``other`` needs to connect, but not its RSA pair.
