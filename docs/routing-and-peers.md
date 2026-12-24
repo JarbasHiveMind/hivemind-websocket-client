@@ -138,9 +138,22 @@ A `CASCADE` asks the hive one question and collects the answers of all the nodes
 
 A node can send its answer in parts, and each part is one message of the list. The client puts all the parts of the selected node on its bus, in order, also the parts that arrive after the selection. It ignores the answers of the other nodes.
 
-Any client that gets the question can answer it, with any type of bus message. The callback selects a node. It does not filter the messages of that node.
+Another client can answer your question when it has the propagate or the escalate permission. Both are on by default. Its answer can hold any type of bus message. The callback selects a node. It does not filter the messages of that node. When a client labels its answer as a `QUERY`, the callback does not see the answer, and the messages go directly to your bus.
 
-The client drops a `hive.send.upstream` or `hive.send.downstream` message in an answer to a `CASCADE` or a `QUERY`. Such a message tells your node to send a message with the permissions of your node.
+The client drops a `hive.send.upstream` or `hive.send.downstream` message that is the direct content of an answer to a `CASCADE` or a `QUERY`. Such a message tells your node to send a message with the permissions of your node.
+
+**This is not full protection.** A message of a different type can still make a component on your bus send a message with the permissions of your node. For example, `mycroft.scheduler.schedule_event` tells the OVOS scheduler to put a `hive.send.upstream` message on the bus later. An `INTERCOM` in a `QUERY` answer can also hold `hive.send.upstream`, when a trusted key or the key of the server signed it.
+
+To stop the answers of a client that you do not trust, remove the two permissions from it. Do this on the server that the client connects to. Each nested server has its own list of clients. `hivemind-core list-clients` shows the ID of each client:
+
+```bash
+hivemind-core blacklist-propagate <ID>
+hivemind-core blacklist-escalate <ID>
+```
+
+Use both commands, because a client can answer a `CASCADE` with a `QUERY`. A restart is not necessary. The `BUS` messages of the client, such as its voice requests, continue to work. If the client sends a `PROPAGATE`, `CASCADE`, `ESCALATE` or `QUERY`, the server disconnects it. This also occurs when the client replies to a `PING`, which it does automatically. To give the permissions back, use `allow-propagate` and `allow-escalate`.
+
+In an application, also give `connect(bus=...)` a `FakeBus` that no other component uses, as in the example below. Then an answer cannot reach the OVOS scheduler or a skill. Copy to other components only the message types that your application needs, for example `speak`. This does not stop the `INTERCOM` case.
 
 When one client sends a `CASCADE` request, the server can forward it to all the other clients. A satellite ignores the request of another client: it does not answer, and the message inside does not reach its bus.
 
@@ -161,7 +174,7 @@ LOG.set_level("ERROR")
 
 def pick_longest(responses):
     print("responses:", len(responses))
-    return max(responses, key=lambda r: len(r.payload.payload.data["utterance"]))
+    return max(responses, key=lambda r: len(str(r.payload.payload.data.get("utterance") or "")))
 
 
 bus = FakeBus()
