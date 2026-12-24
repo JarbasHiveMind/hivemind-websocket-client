@@ -27,7 +27,9 @@ Check the access key and password with 'hivemind-client set-identity', and confi
 2. Find the error line in the sections below.
 3. Apply the fix, then run `test-identity` again.
 
-An application with no file `~/.config/hivemind/<name>/_identity.json` reads the shared identity file. For that application, write `--shared` in place of `--app <name>` in each `set-identity` command on this page. With `--app <name>`, `set-identity --password` makes a file that has no access key and no host, and the application cannot connect.
+An application with no file `~/.config/hivemind/<name>/_identity.json` reads the shared identity file `~/.config/hivemind/_identity.json`, if that file exists. Only in that case, write `--shared` in place of `--app <name>` in the `set-identity` commands that correct a key or a password. For such an application, `set-identity --password` with `--app <name>` makes a file that has no access key and no host, and the application cannot connect.
+
+If the application passes the value that you correct, the access key or the password, to the client itself, change it there and do not run `set-identity` for that value.
 
 ## The hub refuses the access key
 
@@ -97,7 +99,7 @@ First check that the client has the correct host and port. Then do these steps, 
    python3 -c "import secrets; print(secrets.token_hex(16))"
    ```
 
-2. On the server, show the name, the administrator status (`is_admin`) and the full access key of the client:
+2. On the server, show the name, the administrator status (`is_admin`), the full access key and the encryption key (`crypto_key`) of the client:
 
    ```bash
    hivemind-core export-clients
@@ -112,14 +114,18 @@ First check that the client has the correct host and port. Then do these steps, 
    hivemind-core add-client --name <client name> --access-key <key> --password <password>
    ```
 
-   This command also replaces the name and the encryption key of the client. A client that has a password does not need the encryption key, so do not copy it. The command removes the administrator status, so add `--admin True` when `is_admin` was `True`.
+   This command also replaces the name and the encryption key of the client. A client that connects with a password does not need the encryption key, unless the application also passes `crypto_key` to the client. For such an application, add `--crypto-key <key>` with the value of `crypto_key` from `export-clients`. Without it, `add-client` makes a new key, and the application cannot connect when it uses the async client or the HTTP client.
+
+   The command also removes the administrator status, so add `--admin True` when `is_admin` was `True`. It keeps the permitted message types and the blacklists.
 
 5. Start hivemind-core.
-6. Store the same password on the client. If the file `~/.config/hivemind/<name>/_identity.json` does not exist on the client, write `--shared` in place of `--app <name>`:
+6. Store the same password on the client. If the application passes the password to the client itself, change it there and do not run this command:
 
    ```bash
    hivemind-client --app <name> set-identity --password <password>
    ```
+
+   Write `--shared` in place of `--app <name>` only when the file `~/.config/hivemind/<name>/_identity.json` does not exist and the shared file `~/.config/hivemind/_identity.json` exists.
 
 7. Restart the client application.
 
