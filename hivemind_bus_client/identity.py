@@ -485,13 +485,15 @@ class NodeIdentity:
         self.IDENTITY_FILE.reload()
 
     def _copy_from(self, other: "NodeIdentity") -> None:
-        """Take over all that ``other`` needs to connect. Nothing is saved.
+        """Take over all that ``other`` needs to connect, but not its RSA pair.
 
         That includes the Noise key: a server accepts one Noise key for each
-        access key.
+        access key. The caller saves the identity file.
         """
         noise_key = other.noise_key
-        self.IDENTITY_FILE.update(other.IDENTITY_FILE)
+        self.IDENTITY_FILE.update({
+            field: value for field, value in other.IDENTITY_FILE.items()
+            if field not in ("public_key", "secret_key")})
         if isfile(noise_key) and noise_key != self.noise_key:
             os.makedirs(dirname(self.noise_key), exist_ok=True)
             with open(noise_key, "rb") as source, os.fdopen(os.open(

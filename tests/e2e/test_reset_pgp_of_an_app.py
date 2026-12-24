@@ -1,8 +1,8 @@
-"""``hivemind-client --app X reset-pgp`` for an application that reads the
-shared identity file.
+"""The first write for an application that reads the shared identity file.
 
-The reset gives the application its own file. From then on it reads only that
-file, so the file must hold all that the application needs to connect.
+``hivemind-client --app X reset-pgp`` or ``set-identity`` gives the
+application its own file. From then on it reads only that file, so the file
+must hold all that the application needs to connect.
 """
 import threading
 
@@ -69,11 +69,17 @@ def _files(folder):
 
 
 @pytest.fixture
-def shared(server, config):
-    """A shared identity that connected once: the server has its Noise key."""
+def unused(server, config):
+    """A shared identity that did not connect yet, so it has no Noise key."""
     host, port = server.network_protocol.url.rstrip("/").rsplit(":", 1)
     _run("--shared", "set-identity", "--key", KEY, "--password", PASSWORD,
          "--host", host, "--port", port, "--siteid", "kitchen")
+    return _files(config)
+
+
+@pytest.fixture
+def shared(server, config, unused):
+    """A shared identity that connected once: the server has its Noise key."""
     _connect(server, NodeIdentity())
     return _files(config)
 
@@ -125,3 +131,43 @@ def test_an_app_with_its_own_file_keeps_its_own_credentials(shared, config):
     app = NodeIdentity(app_name="sat")
     assert (app.access_key, app.default_master) == ("own-key", "ws://own.local")
     assert app.pinned_noise_keys == {}
+
+
+@pytest.mark.parametrize("command", [
+    ["reset-pgp"], ["set-identity", "--siteid", "attic"],
+    ["set-identity", "--siteid", "attic", "--key", KEY]])
+def test_a_shared_identity_without_a_noise_key_stops_the_command(
+        server, unused, config, command):
+    """Each of the two identities would make a Noise key for one access key."""
+    result = CliRunner().invoke(hmclient_cmds, ["--app", "sat", *command])
+    assert isinstance(result.exception, SystemExit), repr(result.exception)
+    assert result.exit_code == 1
+    assert "Connect one time first" in result.output
+    assert "hivemind-client --app sat set-identity --key" in result.output
+    assert len(result.output.splitlines()) == 1
+    assert _files(config) == unused
+    assert not (config / "sat" / "_identity.json").exists()
+    assert not list(config.glob("sat/*.key")) + list(config.glob("sat/*.pem"))
+
+    # the first advice works
+    _connect(server, NodeIdentity(app_name="sat"))
+    _run("--app", "sat", *command)
+    _connect(server, NodeIdentity(app_name="sat"))
+    _connect(server, NodeIdentity())
+
+
+def test_a_change_of_one_field_keeps_the_credentials(server, shared, config):
+    _run("--app", "sat", "set-identity", "--siteid", "attic")
+    app = NodeIdentity(app_name="sat")
+    assert (app.access_key, app.password, app.site_id) == (KEY, PASSWORD, "attic")
+    assert app.public_key != NodeIdentity().public_key
+    assert app.private_key == str(config / "sat" / "HiveMindComs.pem")
+    assert _files(config) == shared
+    _connect(server, app)
+
+
+def test_a_new_access_key_takes_nothing_of_the_shared_identity(unused, config):
+    _run("--app", "sat", "set-identity", "--key", "own-key", "--password", PASSWORD)
+    app = NodeIdentity(app_name="sat")
+    assert (app.access_key, app.default_master, app.site_id) == ("own-key", None, None)
+    assert not (config / "sat" / "unnamed-node_noise.key").exists()
