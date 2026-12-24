@@ -83,10 +83,13 @@ def _bare_client(**overrides) -> AsyncHiveMessageBusClient:
     bus._receive_task = None
     bus._auth_rejected = None
     bus._auth_rejected_event = asyncio.Event()
+    bus._kk_retry_event = asyncio.Event()
+    bus._handshake_waits = 0
     bus._lifecycle_lock = asyncio.Lock()
     bus.protocol = MagicMock(binarize=False, deriving_key=False)
     for k, v in overrides.items():
         setattr(bus, k, v)
+    bus.protocol._noise_auth_failure = None
     return bus
 
 
