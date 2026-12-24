@@ -3,7 +3,7 @@ import os
 import re
 from copy import deepcopy
 from os.path import (basename, commonpath, dirname, isabs, isdir, isfile, join,
-                     normpath, relpath)
+                     normpath, pardir, relpath)
 from poorman_handshake.asymmetric.utils import export_RSA_key, create_RSA_key
 from json_database import JsonConfigXDG, JsonStorage
 from ovos_utils.log import LOG
@@ -273,6 +273,10 @@ class NodeIdentity:
     @access_key.setter
     def access_key(self, val: str):
         """Set the access key for the node."""
+        noise_key = self.IDENTITY_FILE.get("noise_key") or ""
+        if val != self.access_key and noise_key.startswith(pardir):
+            # that Noise key belongs to the access key of the shared identity
+            self.IDENTITY_FILE.pop("noise_key")
         self.IDENTITY_FILE["access_key"] = val
 
     @property
@@ -512,6 +516,8 @@ class NodeIdentity:
         private_key = self.private_key
         own = NodeIdentity(app_name=self.app_name, shared_fallback=False)
         if isfile(own.IDENTITY_FILE.path):
+            if "access_key" in changed:
+                own.access_key = shared.get("access_key")
             for field in changed:
                 if field in shared:
                     own.IDENTITY_FILE[field] = shared[field]

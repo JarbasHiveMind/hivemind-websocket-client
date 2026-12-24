@@ -90,6 +90,30 @@ def test_another_access_key_gets_another_noise_key(shared):
         app.IDENTITY_FILE.path) != dirname(shared.noise_key)
 
 
+@pytest.mark.parametrize("change", ["command", "same object", "older object"])
+def test_a_later_access_key_gets_another_noise_key(shared, change):
+    older = NodeIdentity(app_name="sat")
+    app = NodeIdentity(app_name="sat")
+    app.save()
+    assert app.noise_key == shared.noise_key
+    if change == "command":
+        _set_identity("--app", "sat", "set-identity", "--key", "own-key")
+    else:
+        writer = app if change == "same object" else older
+        writer.access_key = "own-key"
+        writer.save()
+    now = NodeIdentity(app_name="sat")
+    assert now.access_key == "own-key"
+    assert dirname(now.noise_key) == dirname(now.IDENTITY_FILE.path)
+    assert _noise_key(shared) == NOISE_KEY
+
+
+def test_the_same_access_key_keeps_the_shared_noise_key(shared):
+    NodeIdentity(app_name="sat").save()
+    _set_identity("--app", "sat", "set-identity", "--key", "shared-key", "--siteid", "attic")
+    assert NodeIdentity(app_name="sat").noise_key == shared.noise_key
+
+
 def test_a_shared_identity_that_never_connected_shares_its_first_noise_key(shared):
     os.remove(shared.noise_key)
     app = NodeIdentity(app_name="sat")
