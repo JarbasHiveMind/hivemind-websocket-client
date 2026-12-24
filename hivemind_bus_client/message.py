@@ -25,6 +25,7 @@ class HiveMessageType(str, Enum):
     # all nodes in the hive (responses optional)
     PING = "ping"  # like cascade, but used to map the network
     RENDEZVOUS = "rendezvous"  # reserved for rendezvous-nodes
+    THIRDPRTY = "3rdparty"  # user land message, do whatever you want
     BINARY = "bin"  # binary data container, payload for something else
 
 
@@ -102,7 +103,7 @@ _ENVELOPE_PAYLOAD = tuple(
 #: opaque byte string" for ``BINARY``, and the control fields their types
 #: require for ``HANDSHAKE`` and ``HELLO``. §2's envelope table now marks
 #: ``payload`` Required "yes, except ``PING``" (``7eabe88``), so requiring it
-#: for all twelve reads the table straight.
+#: for every type but PING reads the table straight.
 #:
 #: A refusal here names the field; without it a payload-less frame crashed
 #: later, in whatever read ``.payload``.
@@ -121,7 +122,8 @@ _PAYLOAD_REQUIRED = tuple(
                   HiveMessageType.BROADCAST, HiveMessageType.PROPAGATE,
                   HiveMessageType.ESCALATE, HiveMessageType.QUERY,
                   HiveMessageType.CASCADE, HiveMessageType.BINARY,
-                  HiveMessageType.INTERCOM, HiveMessageType.RENDEZVOUS)
+                  HiveMessageType.INTERCOM, HiveMessageType.RENDEZVOUS,
+                  HiveMessageType.THIRDPRTY)
     for form in (_type, _type.value)
 )
 

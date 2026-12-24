@@ -67,10 +67,48 @@ bus {'utterance': 'hello'}
 | `CASCADE` | `cascade` | 8 | A nested `HiveMessage` |
 | `PING` | `ping` | 9 | A JSON object, may be absent |
 | `RENDEZVOUS` | `rendezvous` | 10 | A JSON object |
+| `THIRDPRTY` | `3rdparty` | 11 | A JSON object that your application defines, may be empty |
 | `BINARY` | `bin` | 12 | `bytes` |
 | `INTERCOM` | `intercom` | none | An encrypted, signed JSON object, never empty |
 
-Code 11 is reserved. `INTERCOM` has no binary code, so it always travels as text.
+`INTERCOM` has no binary code, so it always travels as text.
+
+## Messages of your own application
+
+`THIRDPRTY` is for applications that use the hive as a transport. No HiveMind package sends it, and HiveMind gives the payload no meaning.
+
+To reach the other satellites, put the message in a `PROPAGATE`:
+
+```python
+from hivemind_bus_client.decorators import on_propagate
+from hivemind_bus_client.message import HiveMessage, HiveMessageType
+
+move = HiveMessage(HiveMessageType.THIRDPRTY, {"app": "chess", "player": "ana", "move": "e4"})
+client.emit(HiveMessage(HiveMessageType.PROPAGATE, move))
+
+
+@on_propagate("3rdparty", bus=client)
+def on_move(message):  # the inner THIRDPRTY message
+    if message.payload.get("app") == "chess":
+        print(message.payload["player"], message.payload["move"])
+```
+
+- All applications on a hive share this type. Put the name of the application in the payload, and ignore the messages of the others. Put the sender in the payload too: `source_peer` names the server.
+- Catch the exceptions of your handler. The decorator does not call a handler again after it raises one.
+- The server and every connected client can read the message. Do not put private data in it.
+- The server relays a `PROPAGATE` only for a client that has the propagate permission, which a client has by default. It closes the connection of a client that does not have it. `hivemind-core blacklist-propagate <node id>` removes the permission.
+- `BROADCAST` reaches the same satellites, but needs an administrator client. `ESCALATE` goes only to the master of the server. Do not use `QUERY` or `CASCADE`, which are for questions.
+- A `THIRDPRTY` message that is not in a routing type goes only to the node at the other end of the connection. A client handles it with `@on_third_party(bus=client)`. hivemind-core ignores it, unless a subclass overrides `handle_unknown_message`.
+
+The server and each client that uses the messages need a `hivemind-bus-client` that has the type. This command fails on a version that does not have it:
+
+```bash
+python -c "from hivemind_bus_client.message import HiveMessageType; HiveMessageType.THIRDPRTY"
+```
+
+A server without the type answers `hive.policy.denied` and does not relay the message. A client without the type drops the message.
+
+Update every satellite to version 1.3.13a1 or later before you install such an application. An older satellite that does not use the messages closes its connection on each one, connects again after some seconds, and misses what arrives in that time.
 
 ## Payload rules
 
