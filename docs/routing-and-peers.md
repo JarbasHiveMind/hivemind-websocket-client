@@ -138,6 +138,10 @@ A `CASCADE` asks the hive one question and collects the answers of all the nodes
 
 A node can send its answer in parts, and each part is one message of the list. The client puts all the parts of the selected node on its bus, in order, also the parts that arrive after the selection. It ignores the answers of the other nodes.
 
+When one client sends a `CASCADE` request, the server can forward it to all the other clients. A satellite ignores the request of another client: it does not answer, and the message inside does not reach its bus.
+
+In your own code, a handler that you register with `client.on(HiveMessageType.CASCADE, handler)` also gets the requests of other clients. Return from the handler when `message.metadata.get("is_response")` is not true. The server sends the other messages only to the client that asked: they are the answers to your question. Each node that answers sends a `hive.query.complete` message after its last answer. Thus, read the text at `message.payload.payload.data["utterance"]` only when `message.payload.msg_type` is `HiveMessageType.BUS` and `message.payload.payload.msg_type` is `speak`.
+
 ```python
 import time
 

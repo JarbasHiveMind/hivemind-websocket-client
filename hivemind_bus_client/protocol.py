@@ -1526,6 +1526,11 @@ class HiveMindSlaveProtocol:
 
         Unlike QUERY we may receive untrusted responses from all across the hive
 
+        The master also forwards the CASCADE requests of its other clients.
+        A satellite does not answer them, and their payload never reaches the
+        bus: any client can write it. ``is_response`` separates the two
+        (HIVEMIND-MSG-1 §5.2).
+
         Responses are buffered in a ``CascadeAggregator``. After
         ``cascade_timeout`` seconds the ``cascade_select_callback``
         picks the best response, and all the messages of its responder are
@@ -1536,6 +1541,9 @@ class HiveMindSlaveProtocol:
         """
         LOG.info(f"CASCADE: {message.payload}")
         assert message.msg_type == HiveMessageType.CASCADE
+        if not (message.metadata or {}).get("is_response"):
+            LOG.debug("ignoring a CASCADE request")
+            return
         if self._is_stream_end(message):
             # a responder finished streaming; not an answer to aggregate
             query_id = self._cascade_id(message)
