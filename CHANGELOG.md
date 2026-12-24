@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.21a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.21a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.20a2...1.3.21a1)
+
+**Merged pull requests:**
+
+- fix: keep the message order at the end of an async handshake [\#447](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/447) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.20a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.20a2) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.20a1...1.3.20a2)
@@ -355,17 +363,9 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.6a1...1.2.7a1)
 
-**Merged pull requests:**
-
-- fix: a handshake retry does not downgrade before the server's offer arrives [\#293](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/293) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.2.6a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.6a1) (2026-09-26)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.5a1...1.2.6a1)
-
-**Merged pull requests:**
-
-- fix: the binary send path refuses a payload shape §4 does not allow [\#292](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/292) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.5a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.5a1) (2026-09-25)
 
