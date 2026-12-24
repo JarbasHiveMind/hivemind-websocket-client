@@ -75,6 +75,11 @@ Each request carries `authorization=base64(useragent:key)` as a query parameter.
 
 `connect(bus=None, protocol=None, site_id=None, handshake_max_retries=5)` raises `ConnectionRefusedError` after 5 handshake retries by default, where the WebSocket client retries forever.
 
+When the handshake times out, or when a retry cannot be sent, `connect()` posts to `/disconnect` before it raises. The next `connect()` can then start a new session. For a retry that cannot be sent, `connect()` raises the error of that request, for example `requests.ConnectionError`. The request to `/disconnect` has two effects:
+
+- The server keeps one session for each access key. A `connect()` that fails in this way also ends the live session of another HTTP client with the same access key, and that client does not reconnect by itself. Give each client its own access key.
+- `connect()` can take up to `http_timeout` seconds more when the server does not answer.
+
 | Endpoint | Method | Use |
 | :--- | :--- | :--- |
 | `/connect` | POST | Opens a session |

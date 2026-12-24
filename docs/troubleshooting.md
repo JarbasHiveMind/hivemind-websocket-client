@@ -3,7 +3,7 @@
 covers: each error a user of the client or the CLI can see, its cause, and the fix
 source: hivemind_bus_client/scripts.py:test_identity, hivemind_bus_client/client.py:on_close, hivemind_bus_client/identity.py, hivemind_bus_client/protocol.py
 generated: no
-verify: for s in 'could not reach HiveMind within' 'HiveMind refused this identity' 'Check the access key and password' 'does not match "' 'Refusing to mint a new identity' 'refusing to {verb} the shared'; do grep -rqF "$s" hivemind_bus_client/ || exit 1; done
+verify: for s in 'could not reach HiveMind within' 'HiveMind refused this identity' 'Check the access key and password' 'does not match "' 'Refusing to mint a new identity' 'refusing to {verb} the shared' 'refusing the legacy handshake: ' 'password verification failed. The server did not prove ' 'the password of this client is too weak for a server '; do grep -rqF "$s" hivemind_bus_client/ || exit 1; done
 see: contributing.md
 -->
 
@@ -27,6 +27,10 @@ Check the access key and password with 'hivemind-client set-identity', and confi
 2. Find the error line in the sections below.
 3. Apply the fix, then run `test-identity` again.
 
+An application with no file `~/.config/hivemind/<name>/_identity.json` reads the shared identity file `~/.config/hivemind/_identity.json`, if that file exists. Only in that case, write `--shared` in place of `--app <name>` in the `set-identity` commands that correct a key or a password. For such an application, `set-identity --password` with `--app <name>` makes a file that has no access key and no host, and the application cannot connect.
+
+If the application passes the value that you correct, the access key or the password, to the client itself, change it there and do not run `set-identity` for that value.
+
 ## The hub refuses the access key
 
 ```text
@@ -35,7 +39,7 @@ Error: HiveMind refused this identity: invalid api key
 
 The hub closed the connection with code 1008. The access key is not in the hub database, or the hub revoked it. The client does not reconnect, because the same key fails each time. In Python, `connect()` raises `ConnectionRefusedError`.
 
-Fix: run `hivemind-core list-clients` on the hub. Then store the right key with `hivemind-client --app <name> set-identity --key <key>`.
+Fix: run `hivemind-core export-clients` on the hub. It prints the full access keys, which `list-clients` shortens in a terminal of 80 columns. Then store the right key with `hivemind-client --app <name> set-identity --key <key>`.
 
 A 1008 close on a session that was already established is a protocol error, not a refusal. The client logs a warning and reconnects.
 
@@ -51,7 +55,7 @@ With protocol v3, the client and the server each make the same secret key, the N
 Fix:
 
 1. Stop the program that uses the identity, because each of its attempts counts as a failed handshake.
-2. On the server, run `hivemind-core list-clients`. Find the row that has the access key of this client, and read its password.
+2. On the server, run `hivemind-core export-clients`. Find the line that has the access key of this client, and read its password. `list-clients` shortens both in a terminal of 80 columns.
 3. On the client, run `hivemind-client --app <name> set-identity --password <password>`. This command also deletes the stored PSKs, and the client makes them again.
 4. If the error is `too many failed handshakes`, wait 60 seconds. The access key is correct, so do not change it.
 5. Run `hivemind-client --app <name> test-identity`. When it prints `== Identity successfully connected to HiveMind!`, start the program.
@@ -69,6 +73,70 @@ In Python, a wrong password has these results:
 When the server already refuses the access key, each of these calls raises `ConnectionRefusedError` with the reason `too many failed handshakes`. After `too many failed handshakes`, wait 60 seconds and connect with a new client.
 
 The background reconnect of `HiveMessageBusClient` stops when you call `close()` or when the server refuses the access key. It does not start again by itself. `AsyncHiveMessageBusClient` has no background reconnect. When you catch the error, call `close()`, or `await client.close()` for the async client. Then make a new client with the correct password. `HiveMessageBusClient` keeps the reason of an earlier refusal. A second `connect()` on the same client raises that old reason when the handshake takes more than 5 seconds ([#399](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/399)).
+
+## The client refuses the legacy handshake
+
+A server without protocol 3, for example hivemind-core 4.0.0, uses the legacy handshake. hivemind-core 5.0.0a1 and later always uses protocol 3. The client log shows one of two messages. The first one is about the password that the server stores:
+
+```text
+ERROR - refusing the legacy handshake: password verification failed. The server did not prove that it knows the password of this client. Check the host and port of this client, and that the server stores the same password for its access key
+```
+
+The server stores a different password for the access key, or no password. It is also possible that a different server answers at that address. The second message is about the password of the client:
+
+```text
+ERROR - refusing the legacy handshake: the password of this client is too weak for a server with protocol 2. Set a longer random password for the access key on the server, and the same one on this client
+```
+
+A password is too weak when the `zxcvbn` library estimates less than 40 bits. `Password123!` has 15 bits, and a random password of 32 hexadecimal digits has about 105 bits.
+
+First check that the client has the correct host and port. Then do these steps, for both messages. On hivemind-core 4.13.21a1 and later, `add-client` refuses an access key that exists: do step 4 of [Security: steps](security.md#steps) in place of steps 2 to 7.
+
+1. After the second message, or to change the password, make a new password. After the first message, you can keep the password of the client:
+
+   ```bash
+   python3 -c "import secrets; print(secrets.token_hex(16))"
+   ```
+
+2. On the server, show the name, the administrator status (`is_admin`) and the full access key of the client:
+
+   ```bash
+   hivemind-core export-clients
+   ```
+
+   Do not copy the key from `list-clients`. In a terminal of 80 columns, that command shortens the key, and `add-client` with the short key makes a second client.
+
+3. Stop hivemind-core. A server that runs can write the old password back.
+4. Store the password on the server. From hivemind-core 4.0.0 to 4.13.20a1, `add-client` with the access key of a registered client replaces its password:
+
+   ```bash
+   hivemind-core add-client --name <client name> --access-key <key> --password <password>
+   ```
+
+   This command also replaces the name and the encryption key of the client. A client that connects with a password does not need the encryption key, unless the application also passes `crypto_key` to the client. For such an application, add `--crypto-key <key>` with the value that the application passes. Without it, `add-client` makes a new key, and the application can fail to connect.
+
+   The command also removes the administrator status, so add `--admin true` when `is_admin` was `True`. It keeps the permitted message types and the blacklists.
+
+5. Start hivemind-core.
+6. Store the same password on the client. If the application passes the password to the client itself, change it there and do not run this command:
+
+   ```bash
+   hivemind-client --app <name> set-identity --password <password>
+   ```
+
+   Write `--shared` in place of `--app <name>` only when the file `~/.config/hivemind/<name>/_identity.json` does not exist and the shared file `~/.config/hivemind/_identity.json` exists.
+
+7. Restart the client application.
+
+`connect()` does not give the reason. The result is the same for both messages. Set `handshake_max_retries` on the async client, because `connect()` does not return without it:
+
+| Client | Default arguments | With `handshake_max_retries` |
+| :--- | :--- | :--- |
+| sync | Reconnects and logs the message each time. `connect()` does not return before a handshake completes. | `RuntimeError: timed out waiting for handshake` |
+| async | Closes the connection and does not reconnect. `connect()` does not return. | `RuntimeError: timed out waiting for handshake` |
+| HTTP | `ConnectionRefusedError: HiveMind closed the session during the handshake` | `ConnectionRefusedError: HiveMind closed the session during the handshake` |
+
+[Security: the handshake](security.md#the-handshake) tells what the legacy handshake does not protect against.
 
 ## The hub does not answer
 

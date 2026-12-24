@@ -1,4 +1,5 @@
 """The legacy handshake completes only with a server that proves the password."""
+import asyncio
 import threading
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -41,26 +42,49 @@ def _assert_refused(proto, log):
 
 
 @pytest.mark.parametrize("announced", [True, False], ids=["key", "no-key"])
-@pytest.mark.parametrize("offer", [None, OFFER, {**OFFER, "password": False}],
-                         ids=["no-offer", "absent", "false"])
+@pytest.mark.parametrize("offer", [OFFER, {**OFFER, "password": False}],
+                         ids=["absent", "false"])
 def test_an_envelope_without_a_password_proof_is_refused(keys, offer, announced):
     proto = _protocol(keys["client"])
     proto.mpubkey = keys["server"].pubkey if announced else ""
-    if offer is not None:
-        _receive(proto, offer)
+    _receive(proto, offer)
     envelope = keys["server"].generate_handshake(keys["client"].pubkey)
     with patch("hivemind_bus_client.protocol.LOG") as log:
         _receive(proto, {"envelope": envelope})
     _assert_refused(proto, log)
+
+
+@pytest.mark.parametrize("password", [None, PASSWORD], ids=["rsa", "password"])
+def test_an_envelope_before_the_offer_is_ignored(keys, password):
+    proto = _protocol(keys["client"])
+    envelope = (PasswordHandShake(password).generate_handshake() if password
+                else keys["server"].generate_handshake(keys["client"].pubkey))
+    _receive(proto, {"envelope": envelope})
+    assert proto.hm.crypto_key is None
+    assert not proto.hm.handshake_event.is_set()
+    proto.hm.close_connection.assert_not_called()
+    assert _offer(proto)  # the handshake of this connection then starts
 
 
 async def test_the_async_client_closes_too(keys):
     proto = _protocol(keys["client"])
     proto.hm.close_connection = AsyncMock()
+    _receive(proto, OFFER)
     envelope = keys["server"].generate_handshake(keys["client"].pubkey)
     with patch("hivemind_bus_client.protocol.LOG") as log:
         _receive(proto, {"envelope": envelope})
     _assert_refused(proto, log)
+    await asyncio.sleep(0)  # the close runs as a task
+    proto.hm.close_connection.assert_awaited_once()
+
+
+def test_the_answer_to_an_offer_without_a_password_has_the_public_key(keys):
+    proto = _protocol(keys["client"])
+    _receive(proto, {**OFFER, "password": False})
+    proto.start_handshake()  # the timed retry of the client
+    sent = proto._emit.call_args[0][0].payload
+    assert sent["pubkey"] == keys["client"].pubkey
+    assert "envelope" not in sent
 
 
 @pytest.mark.parametrize("server_password, completes",
@@ -113,6 +137,7 @@ def _reset(proto, new_protocol):
     with patch("hivemind_bus_client.protocol.HandShake"):
         proto.reset_connection_state()
     _offer(proto)
+    assert proto._emit.call_count == 2  # the new connection answers its offer
     return proto
 
 

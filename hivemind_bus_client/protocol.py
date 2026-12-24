@@ -57,9 +57,9 @@ VERIFIED_SOURCE_PEER_KEY = "hivemind_verified_source_peer"
 
 
 # The random starts (IV, 16 hex digits) of the legacy envelopes that this
-# process sent, oldest first. They outlive a connection and a protocol object.
-# A client sends at most one each 5 seconds, so the limit is more than 3 days
-# of handshakes, in less than 10 MB.
+# process sent, oldest first. They outlive a connection and a protocol object,
+# and all clients of the process share them. One client that sends an envelope
+# each 4 seconds reaches the limit in 3 days, in less than 10 MB.
 _MAX_SENT_IVS = 65536
 _sent_ivs: Dict[str, None] = {}
 _sent_ivs_lock = threading.Lock()
@@ -1159,7 +1159,10 @@ class HiveMindSlaveProtocol:
     def _refuse_legacy_handshake(self, reason: str):
         """Log ``reason`` and close the connection.
 
-        The client reconnects, so it recovers when the cause is corrected.
+        Only the sync client then reconnects by itself. ``connect()`` of the
+        HTTP client raises ``ConnectionRefusedError``. ``connect()`` of the
+        async client raises ``RuntimeError`` after ``handshake_max_retries``,
+        and waits without end when that is None.
         """
         LOG.error(f"refusing the legacy handshake: {reason}")
         self._close_connection()
@@ -1275,6 +1278,12 @@ class HiveMindSlaveProtocol:
             return
         # master is performing the handshake
         if "envelope" in message.payload:
+            if self._server_handshake_payload is None:
+                # The HTTP server queues messages for each access key, so this
+                # can be the answer to a client that stopped. It sets no key.
+                LOG.warning("ignoring a handshake envelope that arrived before "
+                            "the offer of this connection")
+                return
             envelope = message.payload["envelope"]
             self.hm.json_encoding = message.payload.get("encoding") or SupportedEncodings.JSON_HEX
             self.hm.cipher = message.payload.get("cipher") or SupportedCiphers.AES_GCM
