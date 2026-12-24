@@ -406,6 +406,8 @@ class HiveMindSlaveProtocol:
     _kk_failure_close_pending: bool = field(default=False, repr=False)
     # True from the legacy HANDSHAKE of this connection until its answer
     _legacy_handshake_started: bool = field(default=False, repr=False)
+    # async client only: the send of the HELLO that opens the session
+    _hello: Optional[asyncio.Future] = field(default=None, repr=False)
     _server_hello_payload: Optional[dict] = field(default=None, repr=False)
     _server_handshake_payload: Optional[dict] = field(default=None, repr=False)
     # Names the start of a Noise handshake that this connection waits for. A
@@ -963,10 +965,10 @@ class HiveMindSlaveProtocol:
 
         # first Noise transport message: session data + site id + pubkey
         sess = Session(self.hm.session_id)
-        self._emit(HiveMessage(HiveMessageType.HELLO,
-                                 {"pubkey": self.identity.public_key,
-                                  "session": sess.serialize(),
-                                  "site_id": self.site_id}))
+        self._hello = self._emit(HiveMessage(HiveMessageType.HELLO, {
+            "pubkey": self.identity.public_key,
+            "session": sess.serialize(),
+            "site_id": self.site_id}))
         self.hm.handshake_event.set()
 
     def _forget_cached_psk(self) -> None:
@@ -1217,7 +1219,7 @@ class HiveMindSlaveProtocol:
         msg = HiveMessage(HiveMessageType.HELLO, {"pubkey": self.identity.public_key,
                                                   "session": sess.serialize(),
                                                   "site_id": self.site_id})
-        self._emit(msg)
+        self._hello = self._emit(msg)
         self.hm.handshake_event.set()
         return True
 
