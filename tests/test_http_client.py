@@ -108,6 +108,7 @@ class TestEmitRespectsCallerSession:
 import inspect
 
 import pytest
+import requests
 
 from hivemind_bus_client import http_client as _hc
 
@@ -123,6 +124,13 @@ class TestBoundedHandshake:
         with pytest.raises(ConnectionRefusedError):
             client.wait_for_handshake(timeout=0, max_retries=3)
         assert client.protocol.start_handshake.call_count == 3
+
+
+def _response(status, body):
+    response = requests.Response()
+    response.status_code = status
+    response._content = body
+    return response
 
 
 class TestConnectChecksStatus:
@@ -147,6 +155,27 @@ class TestConnectChecksStatus:
                 client.connect(protocol=client.protocol)
         assert not client.connected.is_set()
         client.wait_for_handshake.assert_not_called()
+
+    @pytest.mark.xfail(strict=True, raises=AssertionError,
+                       reason="hivemind-websocket-client#429")
+    def test_a_refused_connect_gives_the_reason_of_the_server(self):
+        client = self._connect_client()
+        with patch("hivemind_bus_client.http_client.requests.post") as post:
+            post.return_value = _response(
+                403, b'{"error": "password below strength policy"}')
+            with pytest.raises(ConnectionRefusedError) as refused:
+                client.connect(protocol=client.protocol)
+        assert "HTTP 403" in str(refused.value)
+        assert "password below strength policy" in str(refused.value)
+
+    @pytest.mark.parametrize("body", [b"<html>Bad Gateway</html>", b"", b"[]", b"{}", b"null"])
+    def test_a_refusal_with_no_reason_gives_the_status(self, body):
+        """A proxy in front of the server answers with a page of its own."""
+        client = self._connect_client()
+        with patch("hivemind_bus_client.http_client.requests.post") as post:
+            post.return_value = _response(502, body)
+            with pytest.raises(ConnectionRefusedError, match="HTTP 502$"):
+                client.connect(protocol=client.protocol)
 
     def test_error_payload_connect_raises(self):
         client = self._connect_client()
