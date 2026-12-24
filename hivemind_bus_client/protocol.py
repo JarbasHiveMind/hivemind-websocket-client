@@ -7,7 +7,7 @@ import random
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional
+from typing import Callable, ClassVar, Dict, List, Optional
 
 from cryptography.exceptions import InvalidTag
 from ovos_bus_client import Message as MycroftMessage
@@ -100,18 +100,23 @@ def _hello_session(session_id: str) -> dict:
 
 
 class CascadeAggregator:
-    """Collects CASCADE responses over a timeout window, then selects the best.
+    """Collects the responses to one CASCADE, then selects the best responder.
 
     When the first response arrives a timer starts. Subsequent responses are
-    buffered until the timer expires **or** ``expected_responses`` have been
-    collected (whichever comes first), at which point ``select_callback``
-    picks the winner and ``emit_callback`` delivers it.
+    buffered until the timer expires **or** ``expected_responses`` nodes have
+    responded (whichever comes first), at which point ``select_callback``
+    picks one message.
+
+    A node can stream its answer as several messages (HIVEMIND-AGENT-1 §4).
+    The selected message selects its responder: ``emit_callback`` gets each
+    message of that node, in order, also those that arrive after the selection.
+    A message with no ``responder_peer`` is an answer of its own.
 
     Args:
         timeout: Seconds to wait after the first response before resolving.
         select_callback: ``(List[HiveMessage]) -> Optional[HiveMessage]`` chooser.
-        emit_callback: Called with the selected message to deliver it.
-        expected_responses: If set, resolve early once this many responses arrive.
+        emit_callback: Called with each message to deliver.
+        expected_responses: If set, resolve early once this many nodes responded.
     """
 
     def __init__(self, timeout: float,
@@ -124,9 +129,16 @@ class CascadeAggregator:
         self.emit_callback = emit_callback
         self.expected_responses = expected_responses
         self.responses: List[HiveMessage] = []
+        self._selected: Optional[str] = None  # the responder
+        self._complete = set()  # responders that ended their stream
         self._timer: Optional[threading.Timer] = None
         self._lock = threading.Lock()
         self._resolved = False
+
+    @staticmethod
+    def _responder(message: HiveMessage) -> Optional[str]:
+        responder = (message.metadata or {}).get("responder_peer")
+        return responder if isinstance(responder, str) else None
 
     def add_response(self, message: HiveMessage) -> None:
         """Buffer a response and start the timer on the first one.
@@ -136,21 +148,33 @@ class CascadeAggregator:
         Args:
             message: A CASCADE response HiveMessage.
         """
+        responder = self._responder(message)
         with self._lock:
+            if responder in self._complete:
+                return
             if self._resolved:
+                if responder is not None and responder == self._selected:
+                    self.emit_callback(message)
                 return
             self.responses.append(message)
             if self._timer is None:
                 self._timer = threading.Timer(self.timeout, self._resolve)
                 self._timer.daemon = True
                 self._timer.start()
-            # early resolution when all expected responses have arrived
+            # early resolution when all expected nodes have responded
             if (self.expected_responses is not None
-                    and len(self.responses) >= self.expected_responses):
+                    and len({self._responder(m) or id(m) for m in self.responses})
+                    >= self.expected_responses):
                 if self._timer is not None:
                     self._timer.cancel()
                 self._do_resolve()
                 return
+
+    def end_stream(self, message: HiveMessage) -> None:
+        """Take no more messages from the node that sent this end of stream."""
+        with self._lock:
+            self._complete.add(self._responder(message))
+            self._complete.discard(None)
 
     def _resolve(self) -> None:
         """Timer callback — resolve under lock."""
@@ -167,8 +191,17 @@ class CascadeAggregator:
         self._timer = None
         if responses:
             selected = self.select_callback(responses)
-            if selected is not None:
+            if selected is None:
+                return
+            responder = self._responder(selected)
+            if responder is None or not any(m is selected for m in responses):
+                # an answer of its own, or a message that the callback made
                 self.emit_callback(selected)
+                return
+            self._selected = responder
+            for message in responses:
+                if self._responder(message) == responder:
+                    self.emit_callback(message)
 
     def cancel(self) -> None:
         """Cancel the pending timer without emitting."""
@@ -362,7 +395,12 @@ class HiveMindSlaveProtocol:
     query_timeout: float = 30.0
     cascade_select_callback: Optional[Callable[[List[HiveMessage]], Optional[HiveMessage]]] = None
     hive_mapper: Optional[HiveMapper] = None
+    #: the aggregator of the CASCADE that got the last response
     cascade_aggregator: Optional[CascadeAggregator] = field(default=None, repr=False)
+    # by query_id, oldest first. A resolved one stays, so that a late response
+    # does not start a second gathering of its query.
+    _cascades: Dict[str, CascadeAggregator] = field(default_factory=dict, repr=False)
+    MAX_CASCADES: ClassVar[int] = 256
     query_liveness: Optional[QueryLivenessTimer] = field(default=None, repr=False)
     # protocol v3 (Noise handshake) state — HIVEMIND-CRYPTO-1 §3.4
     noise_handshake: Optional[object] = field(default=None, repr=False)
@@ -1497,24 +1535,40 @@ class HiveMindSlaveProtocol:
             # each streamed chunk wraps an inner BUS speak; emit that, not the wrapper
             self.handle_bus(message.payload)
 
+    @staticmethod
+    def _cascade_id(message: HiveMessage) -> str:
+        return str((message.metadata or {}).get("query_id") or "")
+
     def handle_cascade(self, message: HiveMessage):
         """Handle a CASCADE response received from the master.
 
         Unlike QUERY we may receive untrusted responses from all across the hive
 
+        The master also forwards the CASCADE requests of its other clients.
+        A satellite does not answer them, and their payload never reaches the
+        bus: any client can write it. ``is_response`` separates the two
+        (HIVEMIND-MSG-1 §5.2).
+
         Responses are buffered in a ``CascadeAggregator``. After
         ``cascade_timeout`` seconds the ``cascade_select_callback``
-        picks the best response and it is emitted on the internal bus.
+        picks the best response, and all the messages of its responder are
+        emitted on the internal bus. Each ``query_id`` has its own aggregator.
 
         Args:
             message: The CASCADE HiveMessage.
         """
         LOG.info(f"CASCADE: {message.payload}")
         assert message.msg_type == HiveMessageType.CASCADE
+        if not (message.metadata or {}).get("is_response"):
+            LOG.debug("ignoring a CASCADE request")
+            return
         if self._is_stream_end(message):
             # a responder finished streaming; not an answer to aggregate
-            LOG.debug("CASCADE stream complete from a responder: "
-                      f"{(message.metadata or {}).get('query_id')}")
+            query_id = self._cascade_id(message)
+            aggregator = self._cascades.get(query_id)
+            LOG.debug(f"CASCADE stream complete from a responder: {query_id}")
+            if aggregator is not None:
+                aggregator.end_stream(message)
             return
         inner = message.payload.msg_type
         if inner != HiveMessageType.BUS:
@@ -1522,16 +1576,23 @@ class HiveMindSlaveProtocol:
             return
 
         # using INTERCOM allows end2end privacy, nodes along the chain can't read responses
-        if self.cascade_aggregator is None or self.cascade_aggregator._resolved:
+        query_id = self._cascade_id(message)
+        aggregator = self._cascades.get(query_id)
+        # responses with no query_id cannot be told apart, so the first one
+        # after a selection starts a new gathering
+        if aggregator is None or (not query_id and aggregator._resolved):
+            while len(self._cascades) >= self.MAX_CASCADES:
+                self._cascades.pop(next(iter(self._cascades))).cancel()
             select_cb = self.cascade_select_callback or random.choice
             expected = len(self.hive_mapper.nodes) if self.hive_mapper else None
-            self.cascade_aggregator = CascadeAggregator(
+            aggregator = self._cascades[query_id] = CascadeAggregator(
                 timeout=self.cascade_timeout,
                 select_callback=select_cb,
                 emit_callback=lambda m: self.handle_bus(m.payload),
                 expected_responses=expected,
             )
-        self.cascade_aggregator.add_response(message)
+        self.cascade_aggregator = aggregator
+        aggregator.add_response(message)
 
     def handle_intercom(self, message: HiveMessage):
         """Handle an INTERCOM (end-to-end encrypted) message.

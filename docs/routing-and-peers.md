@@ -134,7 +134,13 @@ The client also puts each answer chunk on the bus that you give to `connect(bus=
 
 ## CASCADE
 
-A `CASCADE` asks the hive one question and collects the answers of all the nodes that answer. The client keeps the answers for `client.protocol.cascade_timeout` seconds (default 5) after the first one. Then it gives the list to `client.protocol.cascade_select_callback`, and puts the answer that the callback returns on its bus. The client stops to wait before the timeout when the number of answers is equal to the number of nodes in `client.protocol.hive_mapper`. With an empty map, the first answer stops the wait. Without a callback, the client picks one answer at random. When the callback returns `None`, nothing goes on the bus.
+A `CASCADE` asks the hive one question and collects the answers of all the nodes that answer. The client keeps the answers for `client.protocol.cascade_timeout` seconds (default 5) after the first one. Each question has its own list and its own wait. Then the client gives the list to `client.protocol.cascade_select_callback`. The callback returns one message of the list, and that message selects the node that sent it. The client stops to wait before the timeout when the number of nodes that answered is equal to the number of nodes in `client.protocol.hive_mapper`. With an empty map, the first answer stops the wait. Without a callback, the client picks one message at random. When the callback returns `None`, nothing goes on the bus.
+
+A node can send its answer in parts, and each part is one message of the list. The client puts all the parts of the selected node on its bus, in order, also the parts that arrive after the selection. It ignores the answers of the other nodes.
+
+When one client sends a `CASCADE` request, the server can forward it to all the other clients. A satellite ignores the request of another client: it does not answer, and the message inside does not reach its bus.
+
+In your own code, a handler that you register with `client.on(HiveMessageType.CASCADE, handler)` also gets the requests of other clients. Return from the handler when `message.metadata.get("is_response")` is not true. The server sends the other messages only to the client that asked: they are the answers to your question. Each node that answers sends a `hive.query.complete` message after its last answer. Thus, read the text at `message.payload.payload.data["utterance"]` only when `message.payload.msg_type` is `HiveMessageType.BUS` and `message.payload.payload.msg_type` is `speak`.
 
 ```python
 import time
@@ -175,7 +181,7 @@ responses: 1
 selected: you said tell me a joke
 ```
 
-The demo hub is the only node with an agent, so the list holds one answer. Each element of the list is a `CASCADE` `HiveMessage` whose `payload` is the `BUS` answer. The `hive.query.complete` message of each node is not in the list.
+The demo hub is the only node with an agent, so the list holds one answer. Each element of the list is a `CASCADE` `HiveMessage` whose `payload` is the `BUS` answer. Its `metadata["responder_peer"]` names the node. The `hive.query.complete` message of each node is not in the list.
 
 ## The hive map
 
