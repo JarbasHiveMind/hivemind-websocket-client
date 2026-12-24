@@ -9,6 +9,7 @@ password only when the password is wrong.
 """
 import json
 import threading
+import time
 from unittest.mock import patch
 
 import pytest
@@ -159,7 +160,9 @@ def test_a_retry_during_a_slow_derivation_keeps_the_first_handshake(identity):
             # but an application can
             threading.Thread(target=lambda: client.protocol.start_handshake(),
                              daemon=True).start()
-            while not (second_derivation.is_set() or retry_settled.wait(0.05)):
+            limit = time.monotonic() + 20
+            while (time.monotonic() < limit and not second_derivation.is_set()
+                   and not retry_settled.wait(0.05)):
                 pass
         else:
             second_derivation.set()
@@ -170,8 +173,10 @@ def test_a_retry_during_a_slow_derivation_keeps_the_first_handshake(identity):
         if not first_derivation.is_set():
             return start_handshake(self)
         retry_threads.add(threading.get_ident())
-        start_handshake(self)
-        retry_settled.set()
+        try:
+            start_handshake(self)
+        finally:
+            retry_settled.set()
 
     def start(self, payload, *args):
         start_noise(self, payload, *args)

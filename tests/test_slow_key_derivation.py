@@ -450,6 +450,7 @@ def test_an_error_before_the_derivation_does_not_stop_the_wait(
     monkeypatch.setattr(cls, "wait_for_handshake",
                         partialmethod(cls.wait_for_handshake, timeout=0.6))
     driver = start(driver_class)[1]
+    derivation.ready.set()  # a retry can derive on the thread that waits
     driver.client.identity.password = PASSWORD
     driver.client.identity.save()
     real_start, raised = threading.Thread.start, []
@@ -503,6 +504,16 @@ def test_a_retry_that_comes_late_starts_no_second_handshake(
     monkeypatch.setattr(slave, "_should_use_noise", should_use_noise)
     slave.start_handshake()
     assert client.sent == []
+
+
+def test_a_direct_start_needs_no_key_job(derivation, tmp_path):
+    """The tests of hivemind-core wrap and call this method."""
+    derivation.ready.set()
+    slave, client = _slave_without_a_receive_thread(tmp_path)
+    slave.start_noise_handshake({"max_protocol_version": 3, "noise": {
+        "patterns": noise.NOISE_PATTERNS, "suites": noise.NOISE_SUITES}})
+    assert [message.msg_type for message in client.sent] == ["shake"]
+    assert not slave.deriving_key
 
 
 def test_a_stale_key_on_disk_is_not_a_wrong_password(start, derivation):  # noqa: F811
