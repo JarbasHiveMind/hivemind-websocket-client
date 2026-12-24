@@ -88,7 +88,7 @@ Error: HiveMind refused this identity: the server Noise static key for 127.0.0.1
 
 The server shows a Noise key that is not the pinned key. `test-identity` prints only the `forget-server` advice for this refusal.
 
-Fix: if you reinstalled or restored hivemind-core, stop every application that uses the identity. Run the whole command in the error, for example `hivemind-client --app <name> forget-server`. It has `--host` and `--port` when the application does not use the address in the identity. For an identity that only an HTTP client uses, the command lists the pin and does not remove it, so run it again with `--pinned-key <key>`, without `--host` and `--port`. Wait one minute, then start the applications again. If the client is refused again, [Forget a server key](security.md#forget-a-server-key) lists the causes.
+Fix: if you reinstalled or restored hivemind-core, stop every application that uses the identity. Run the whole command in the error, for example `hivemind-client --app <name> forget-server --host <address> --port <port>`. The address is in the command only when the application does not use the address in the identity. Without it, the command can remove the pin of another server. For an identity that only an HTTP client uses, the command lists the pin and does not remove it, so run it again with `--pinned-key <key>`, without `--host` and `--port`. Wait one minute, then start the applications again. If the client is refused again, [Forget a server key](security.md#forget-a-server-key) lists the causes.
 
 If you did not reinstall or restore it, find out which machine answers at that address before you trust it. [Security](security.md#server-key-pinning) has the details.
 
@@ -102,9 +102,9 @@ The client used the encrypted handshake of protocol 3 with this server before, a
 
 Find the case that applies:
 
-- You installed an older hivemind-core, for example 4.0.0, or you installed hivemind-core again without `--prerelease=allow`, which can select 4.0.0. Run `uv pip show hivemind-core` on the server to see the version. Upgrade it with `uv pip install -U --prerelease=allow hivemind-core`. Then start hivemind-core and the application again.
+- You installed an older hivemind-core, for example 4.0.0, or you installed hivemind-core again without `--prerelease=allow`, which can select 4.0.0. Do not run the command in the error. In the Python environment of hivemind-core on the server, run `uv pip show hivemind-core` to see the version. Upgrade it with `uv pip install -U --prerelease=allow hivemind-core`. Then start hivemind-core and the application again.
 - Your server has a new address, and another machine has the old one. Follow [When the server moves](security.md#when-the-server-moves). Do not remove the pin.
-- You did not change the server. Find out which machine answers at that address, and keep the pin.
+- You did not change the server. Find out which machine answers at that address, for example in the device list of your router, and keep the pin. If it is your server, look at the version of hivemind-core as in the first case.
 
 [A pinned server without protocol 3](security.md#a-pinned-server-without-protocol-3) has the details, and the steps to keep an older release.
 
