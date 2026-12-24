@@ -41,7 +41,11 @@ class ReturnedSession:
         A session that the caller set stays, and gets only the ids it lacks.
         """
         if not context.get("session"):
-            context["session"] = deepcopy(self.hub_session or {})
+            stored = self.hub_session or {}
+            # the caller can change session_id and site_id at any time
+            context["session"] = (
+                {**deepcopy(stored), "site_id": self.site_id}
+                if stored.get("session_id") == self.session_id else {})
             mode = context["session"].get("response_mode")
             if isinstance(mode, dict) and mode.get("expires_at", float("inf")) <= time.time():
                 # an expired response mode is inert (OVOS-CONVERSE-1 §2.2)

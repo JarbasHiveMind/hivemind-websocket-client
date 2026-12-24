@@ -182,7 +182,6 @@ def test_an_empty_session_gets_the_stored_state(satellites, empty):
     assert _persona(kitchen.say("who are you", session=empty)) == "Alice"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#462")
 @pytest.mark.parametrize("satellites", ["sync", "async", "http"], indirect=True)
 def test_a_new_site_is_sent_and_the_persona_stays(satellites):
     kitchen, _ = satellites
@@ -195,7 +194,6 @@ def test_a_new_site_is_sent_and_the_persona_stays(satellites):
     assert _persona(question) == "Alice"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#462")
 @pytest.mark.parametrize("satellites", ["sync", "async", "http"], indirect=True)
 def test_a_new_session_starts_without_the_old_persona(satellites):
     kitchen, _ = satellites
