@@ -1,5 +1,105 @@
 # Changelog
 
+## [1.3.26a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.26a2) (2026-12-25)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.26a1...1.3.26a2)
+
+**Closed issues:**
+
+- CI: test\_a\_command\_that\_the\_server\_ends\_shows\_the\_reason fails with hivescope 0.10.0a1 [\#464](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/464)
+
+**Merged pull requests:**
+
+- test: remove the escalate permission in the stored client [\#465](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/465) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.3.26a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.26a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.25a1...1.3.26a1)
+
+**Merged pull requests:**
+
+- fix: hivemind-client works on a new machine and ends with clear errors [\#419](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/419) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.3.25a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.25a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.24a1...1.3.25a1)
+
+**Fixed bugs:**
+
+- async client: connect\(\) never returns after a failed KKpsk0, and never retries with XXpsk2 [\#348](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/348)
+
+**Merged pull requests:**
+
+- fix: name a wrong password in the async client [\#427](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/427) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.3.24a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.24a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.23a1...1.3.24a1)
+
+**Closed issues:**
+
+- NodeIdentity writes the keys of a named application into the shared identity file [\#448](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/448)
+
+**Merged pull requests:**
+
+- fix: keep a write of an application out of the shared identity [\#454](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/454) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.3.23a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.23a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.22a1...1.3.23a1)
+
+**Closed issues:**
+
+- async client: a failed send of a handshake message is not noticed [\#449](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/449)
+
+**Merged pull requests:**
+
+- fix: end a connection of the async client when a handshake message fails [\#455](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/455) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.3.22a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.22a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.21a1...1.3.22a1)
+
+**Merged pull requests:**
+
+- fix: let a slow device connect [\#400](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/400) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.3.21a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.21a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.20a2...1.3.21a1)
+
+**Merged pull requests:**
+
+- fix: keep the message order at the end of an async handshake [\#447](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/447) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.3.20a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.20a2) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.20a1...1.3.20a2)
+
+**Closed issues:**
+
+- flaky test: test\_run\_forever\_while\_the\_worker\_thread\_starts counts a second connection [\#417](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/417)
+
+**Merged pull requests:**
+
+- test: keep the worker alive until run\_forever\(\) joins it [\#446](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/446) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.3.20a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.20a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.19a1...1.3.20a1)
+
+**Merged pull requests:**
+
+- fix: keep the credentials of an application in reset-pgp [\#426](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/426) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.3.19a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.19a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.18a1...1.3.19a1)
+
+**Merged pull requests:**
+
+- fix: drop hive.send messages from CASCADE and QUERY answers [\#439](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/439) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.18a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.18a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.17a1...1.3.18a1)
@@ -247,25 +347,13 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.15a1...1.3.0a1)
 
-**Merged pull requests:**
-
-- feat: NodeIdentity with no app\_name never creates the shared file [\#295](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/295) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.2.15a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.15a1) (2026-11-27)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.14a1...1.2.15a1)
 
-**Merged pull requests:**
-
-- fix: INTERCOM and RENDEZVOUS carry a §4 payload, so an absent one is refused [\#297](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/297) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.2.14a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.14a1) (2026-11-13)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.13a1...1.2.14a1)
-
-**Merged pull requests:**
-
-- fix: the payload door on dev, ten required payloads, and clients drop a malformed frame instead of closing [\#307](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/307) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.13a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.13a1) (2026-11-13)
 
@@ -295,89 +383,45 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.10a1...1.2.11a1)
 
-**Merged pull requests:**
-
-- fix\(tests\): every cell imports the wheel, the subprocess one included [\#308](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/308) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.2.10a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.10a1) (2026-09-26)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.9a1...1.2.10a1)
-
-**Merged pull requests:**
-
-- fix: refuse a Layer-1 Message as a routing payload \(MSG-1 §4\) [\#305](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/305) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.9a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.9a1) (2026-09-26)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.8a1...1.2.9a1)
 
-**Merged pull requests:**
-
-- fix: a 1008 on an established session is not a credential refusal [\#294](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/294) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.2.8a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.8a1) (2026-09-26)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.7a1...1.2.8a1)
-
-**Merged pull requests:**
-
-- fix: escalate and propagate send a deliverable nested envelope [\#300](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/300) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.7a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.7a1) (2026-09-26)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.6a1...1.2.7a1)
 
-**Merged pull requests:**
-
-- fix: a handshake retry does not downgrade before the server's offer arrives [\#293](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/293) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.2.6a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.6a1) (2026-09-26)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.5a1...1.2.6a1)
-
-**Merged pull requests:**
-
-- fix: the binary send path refuses a payload shape §4 does not allow [\#292](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/292) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.5a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.5a1) (2026-09-25)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.4a1...1.2.5a1)
 
-**Merged pull requests:**
-
-- fix: the slave's upstream doors build an object payload, not a string [\#298](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/298) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.2.4a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.4a1) (2026-09-23)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.3a1...1.2.4a1)
-
-**Merged pull requests:**
-
-- fix: a wire payload must be a JSON object, and nothing repairs it [\#290](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/290) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.3a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.3a1) (2026-09-19)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.2a1...1.2.3a1)
 
-**Merged pull requests:**
-
-- fix: a client built without identity= says it presents the shared identity [\#288](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/288) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.2.2a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.2a1) (2026-09-18)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.1a1...1.2.2a1)
 
-**Merged pull requests:**
-
-- fix: set-identity without --host on a fresh identity saves the credentials [\#285](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/285) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
-
 ## [1.2.1a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.1a1) (2026-09-18)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.0a1...1.2.1a1)
-
-**Merged pull requests:**
-
-- fix: a named application reads the shared identity until it has its own [\#284](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/284) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.0a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.0a1) (2026-09-18)
 
