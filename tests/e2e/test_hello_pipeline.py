@@ -10,7 +10,7 @@ import pytest
 from hivescope import Link, RawServer, SatelliteNode, TopologyBuilder
 from ovos_config.config import Configuration
 from ovos_config.locations import DEFAULT_CONFIG
-from ovos_config.models import DefaultConfig, LocalConf
+from ovos_config.models import LocalConf
 from poorman_handshake import PasswordHandShake
 
 from hivemind_bus_client.encryption import decrypt_from_json
@@ -24,12 +24,16 @@ OWN_PIPELINE = ["ovos-padatious-pipeline-plugin-high",
 @pytest.fixture
 def configure(tmp_path, monkeypatch):
     """Write the ``intents`` section of the user's ``mycroft.conf``."""
+    # the layers of the host can hold a pipeline too
+    for layer in ("distribution", "system", "assistant"):
+        monkeypatch.setattr(Configuration, layer, LocalConf(None), raising=False)
+
     def write(intents):
         path = tmp_path / "mycroft.conf"
         path.write_text(json.dumps({"intents": intents}))
         # the merge writes the user's values into the default layer, so each
         # configuration needs a default layer of its own
-        monkeypatch.setattr(Configuration, "default", DefaultConfig())
+        monkeypatch.setattr(Configuration, "default", LocalConf(DEFAULT_CONFIG))
         monkeypatch.setattr(Configuration, "xdg_configs", [LocalConf(str(path))])
     return write
 
@@ -65,6 +69,7 @@ def _legacy_hello():
         return hello["payload"]["session"]
     finally:
         satellite.disconnect()
+        satellite.cleanup()
         server.cleanup()
 
 
