@@ -104,6 +104,10 @@ class HiveMindHTTPClient(threading.Thread):
         self.session_id = sess.session_id
         self.stopped = threading.Event()
         self._session_lock_ = threading.RLock()
+        # held for one poll with the dispatch of its messages, and while
+        # connect() replaces the session: a poll that overlaps connect() can
+        # take the offer of the new connection, or end it with an old error
+        self._poll_lock = threading.RLock()
         self.connected = threading.Event()
         self._handlers: Dict[str, List[Callable[[HiveMessage], None]]] = {}
         self._agent_handlers: Dict[str, List[Callable[[MycroftMessage], None]]] = {}
@@ -433,40 +437,43 @@ class HiveMindHTTPClient(threading.Thread):
         while not self.stopped.is_set():
             if not self.connected.wait(timeout=1):
                 continue
-            try:
-                messages = self.get_messages() + self.get_binary_messages()
-            except (RuntimeError, ConnectionError) as e:
-                # a server error payload, or a session invalidated between
-                # two polls: end this session cleanly so callers see it
-                if self.connected.is_set():
-                    LOG.warning(f"HiveMind server returned an error, "
-                                f"disconnecting: {e}")
-                    self.close_connection()
-                continue
-            except requests.RequestException as e:
-                # the hub is unreachable for the moment; the session state is
-                # untouched, the next poll will find out
-                LOG.warning(f"HiveMind poll failed: {e}")
-                self.stopped.wait(1)
-                continue
-            for hm in messages:
-                if not self.connected.is_set():
-                    break  # the session ended under this batch
-                try:
-                    self.on_message(hm)
-                except Exception:
-                    # a handler that raised through the dispatch (a reply the
-                    # hub refused mid-handshake) has already been logged where
-                    # it happened; the session is unusable, the loop is not
-                    LOG.exception("HiveMind message handling failed, "
-                                  "disconnecting")
-                    self._invalidate_local_session()
-                    break
-
+            with self._poll_lock:
+                self._poll()
             self.stopped.wait(1)
 
         if self.connected.is_set():
             self.disconnect()
+
+    def _poll(self):
+        """Get the waiting messages of the session and dispatch them."""
+        try:
+            messages = self.get_messages() + self.get_binary_messages()
+        except (RuntimeError, ConnectionError) as e:
+            # a server error payload, or a session invalidated between
+            # two polls: end this session cleanly so callers see it
+            if self.connected.is_set():
+                LOG.warning(f"HiveMind server returned an error, "
+                            f"disconnecting: {e}")
+                self.close_connection()
+            return
+        except requests.RequestException as e:
+            # the hub is unreachable for the moment; the session state is
+            # untouched, the next poll will find out
+            LOG.warning(f"HiveMind poll failed: {e}")
+            return
+        for hm in messages:
+            if not self.connected.is_set():
+                break  # the session ended under this batch
+            try:
+                self.on_message(hm)
+            except Exception:
+                # a handler that raised through the dispatch (a reply the
+                # hub refused mid-handshake) has already been logged where
+                # it happened; the session is unusable, the loop is not
+                LOG.exception("HiveMind message handling failed, "
+                              "disconnecting")
+                self._invalidate_local_session()
+                break
 
     def shutdown(self):
         self.stopped.set()
@@ -707,33 +714,37 @@ class HiveMindHTTPClient(threading.Thread):
         self.protocol.connection_lock = self._session_lock()
         if previous is not None and previous is not self.protocol:
             previous.unbind()
-        LOG.info("Connecting to Hivemind")
-        self.protocol.bind(bus)
-        # A listener restart ends the session without a /disconnect, so the
-        # handshake event and the Noise transport of the previous session
-        # survive on this object. wait_for_handshake() below would return at
-        # once on the stale event, and the first message would be encrypted
-        # against a CipherState the server has already dropped. A protocol
-        # that is used again would also ignore the new handshake.
-        with self._session_lock():
-            self.connected.clear()
-            self.handshake_event.clear()
-            self.noise_transport = None
-            if previous is self.protocol:
-                self.protocol.reset_connection_state()
-        url = f"{self.base_url}/connect"
-        response = requests.post(url, params={"authorization": self.auth},
-                                 timeout=self.http_timeout)
-        # An HTTP-level auth failure must surface here, not silently fall into
-        # the handshake loop against a hub that already refused us.
-        if not response.ok:
-            raise ConnectionRefusedError(
-                f"HiveMind refused the connection: HTTP {response.status_code}")
-        payload = response.json()
-        if isinstance(payload, dict) and payload.get("error"):
-            raise ConnectionRefusedError(
-                f"HiveMind refused the connection: {payload['error']}")
-        self.connected.set()
+        # A poll that is in flight must not dispatch the messages of the old
+        # session: a handler can need a lock that the caller of connect() holds.
+        self.connected.clear()
+        with self._poll_lock:
+            LOG.info("Connecting to Hivemind")
+            self.protocol.bind(bus)
+            # A listener restart ends the session without a /disconnect, so the
+            # handshake event and the Noise transport of the previous session
+            # survive on this object. wait_for_handshake() below would return at
+            # once on the stale event, and the first message would be encrypted
+            # against a CipherState the server has already dropped. A protocol
+            # that is used again would also ignore the new handshake.
+            with self._session_lock():
+                self.connected.clear()
+                self.handshake_event.clear()
+                self.noise_transport = None
+                if previous is self.protocol:
+                    self.protocol.reset_connection_state()
+            url = f"{self.base_url}/connect"
+            response = requests.post(url, params={"authorization": self.auth},
+                                     timeout=self.http_timeout)
+            # An HTTP-level auth failure must surface here, not silently fall into
+            # the handshake loop against a hub that already refused us.
+            if not response.ok:
+                raise ConnectionRefusedError(
+                    f"HiveMind refused the connection: HTTP {response.status_code}")
+            payload = response.json()
+            if isinstance(payload, dict) and payload.get("error"):
+                raise ConnectionRefusedError(
+                    f"HiveMind refused the connection: {payload['error']}")
+            self.connected.set()
         self.wait_for_handshake(max_retries=handshake_max_retries)
         return payload
 
