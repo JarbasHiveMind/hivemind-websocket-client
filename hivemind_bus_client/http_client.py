@@ -714,6 +714,9 @@ class HiveMindHTTPClient(threading.Thread):
         self.protocol.connection_lock = self._session_lock()
         if previous is not None and previous is not self.protocol:
             previous.unbind()
+        # A poll that is in flight must not dispatch the messages of the old
+        # session: a handler can need a lock that the caller of connect() holds.
+        self.connected.clear()
         with self._poll_lock:
             LOG.info("Connecting to Hivemind")
             self.protocol.bind(bus)

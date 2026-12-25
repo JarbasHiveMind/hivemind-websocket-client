@@ -157,7 +157,6 @@ def test_the_end_of_the_previous_session_does_not_release_the_new_bus(connected,
     assert bus.ee.listeners("hive.send.upstream"), "the application bus lost its handlers"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="hivemind-websocket-client#394")
 def test_connect_does_not_wait_for_a_message_of_the_previous_session(connected, monkeypatch):
     """The application holds a lock in connect(), and its handler takes that lock."""
     client, connect, master = connected
