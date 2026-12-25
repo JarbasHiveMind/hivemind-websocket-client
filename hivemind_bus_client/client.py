@@ -735,11 +735,21 @@ class HiveMessageBusClient(OVOSBusClient):
             self.handshake_event.wait(timeout=timeout)
             if self.handshake_event.is_set():
                 return
+            noise_auth_failure = getattr(
+                getattr(self, "protocol", None), "_noise_auth_failure", None)
+            if (max_retries is not None
+                    and isinstance(noise_auth_failure, str)
+                    and noise_auth_failure):
+                # A bounded caller needs the cause, not a timeout. Unbounded
+                # clients keep reconnecting so a rotated password can recover.
+                raise ConnectionRefusedError(noise_auth_failure)
             if self._auth_rejected:
                 # no number of retries fixes a wrong key or password
                 raise ConnectionRefusedError(
                     f"HiveMind refused this identity: {self._auth_rejected}"
                 )
+            if self.protocol is not None and self.protocol.deriving_key:
+                continue  # a slow device is not a server without an answer
             if max_retries is not None and attempts >= max_retries:
                 raise RuntimeError("timed out waiting for handshake")
             attempts += 1
@@ -1200,6 +1210,10 @@ class HiveMessageBusClient(OVOSBusClient):
                 return True
         return False
 
+    def on_receive_thread(self) -> bool:
+        """True on the thread that reads the socket and answers pings."""
+        return current_thread() is self._get_worker_thread()
+
     def _wait_for_session(self, message: HiveMessage) -> None:
         """Wait until the handshake is complete (HIVEMIND-CRYPTO-1 §3).
 
@@ -1210,7 +1224,7 @@ class HiveMessageBusClient(OVOSBusClient):
                 or self.handshake_event.is_set()):
             return
         timeout = self._EMIT_HANDSHAKE_TIMEOUT
-        if current_thread() is self._get_worker_thread():
+        if self.on_receive_thread():
             # this thread receives the handshake frames: a wait blocks them
             timeout = 0
         else:

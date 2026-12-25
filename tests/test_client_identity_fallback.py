@@ -99,7 +99,7 @@ def test_send_mycroft_with_app_hands_the_application_identity_to_the_client_and_
     from hivemind_bus_client import scripts
     own = _own_identity()
     with patch.object(scripts, "NodeIdentity", return_value=own) as ctor, \
-         patch.object(scripts, "HiveMessageBusClient") as client, \
+         patch.object(scripts, "_Client") as client, \
          patch("hivemind_bus_client.identity.LOG.warning") as warning:
         client.return_value.connected_event.wait.return_value = True
         result = CliRunner().invoke(scripts.hmclient_cmds,

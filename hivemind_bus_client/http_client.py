@@ -114,6 +114,10 @@ class HiveMindHTTPClient(threading.Thread):
         self.start()
 
 
+    def on_receive_thread(self) -> bool:
+        """True on the thread that polls the server."""
+        return threading.current_thread() is self
+
     def wait_for_handshake(self, timeout=5, max_retries=DEFAULT_HANDSHAKE_MAX_RETRIES):
         """Wait for the handshake, retrying up to ``max_retries`` times."""
         attempts = 0
@@ -127,6 +131,8 @@ class HiveMindHTTPClient(threading.Thread):
                 # on a reset protocol would only report "not connected"
                 raise ConnectionRefusedError(
                     "HiveMind closed the session during the handshake")
+            if self.protocol.deriving_key:
+                continue  # a slow device is not a server without an answer
             if attempts >= max_retries:
                 raise ConnectionRefusedError(
                     "timed out waiting for HiveMind handshake")
@@ -515,7 +521,7 @@ class HiveMindHTTPClient(threading.Thread):
                                   payload=message)
         if message.msg_type not in (HiveMessageType.HANDSHAKE, HiveMessageType.HELLO):
             # this thread polls the handshake frames: a wait on it blocks them
-            own_thread = threading.current_thread() is self
+            own_thread = self.on_receive_thread()
             if not self.handshake_event.wait(
                     0 if own_thread else self._EMIT_HANDSHAKE_TIMEOUT):
                 raise HandshakeNotComplete(
@@ -704,6 +710,8 @@ class HiveMindHTTPClient(threading.Thread):
             if self._site_id is not None:
                 self.protocol.site_id = self._site_id
 
+        # emit() can take this lock too, so one lock serves both
+        self.protocol.connection_lock = self._session_lock()
         if previous is not None and previous is not self.protocol:
             previous.unbind()
         with self._poll_lock:

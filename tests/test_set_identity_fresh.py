@@ -62,4 +62,4 @@ def test_nothing_to_set_is_still_refused():
     with tempfile.TemporaryDirectory() as tmpdir:
         result = _run(_fresh(tmpdir), [])
         assert result.exit_code != 0
-        assert isinstance(result.exception, ValueError)
+        assert "at least one of" in result.output

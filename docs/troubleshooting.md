@@ -42,13 +42,33 @@ A 1008 close on a session that was already established is a protocol error, not 
 ## A wrong password
 
 ```text
-cryptography.exceptions.InvalidTag
-Error: could not reach HiveMind within 10s. Check the host and port in the identity file, and that hivemind-core is listening.
+Error: HiveMind refused this identity: the password is wrong: the server rejected the Noise PSK derived from it
+Check the access key and password with 'hivemind-client set-identity', and confirm the client is registered on the server with 'hivemind-core list-clients'.
 ```
 
-With protocol v3, the password is the Noise PSK. A wrong password makes the handshake fail on the client side. `test-identity` then reports a timeout, which tells you to check the host and the port. Check the password too. Issue [#326](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/326) tracks the wrong hint.
+With protocol v3, the client and the server each make the same secret key, the Noise PSK, from the password. When the passwords differ, the keys differ and the handshake fails.
 
-Fix: compare the password with the hub (`hivemind-core list-clients`), then run `hivemind-client --app <name> set-identity --password <password>`. That command also clears the PSK cache.
+Fix:
+
+1. Stop the program that uses the identity, because each of its attempts counts as a failed handshake.
+2. On the server, run `hivemind-core list-clients`. Find the row that has the access key of this client, and read its password.
+3. On the client, run `hivemind-client --app <name> set-identity --password <password>`. This command also deletes the stored PSKs, and the client makes them again.
+4. If the error is `too many failed handshakes`, wait 60 seconds. The access key is correct, so do not change it.
+5. Run `hivemind-client --app <name> test-identity`. When it prints `== Identity successfully connected to HiveMind!`, start the program.
+
+After 5 failed handshakes in 60 seconds, hivemind-core 5.3.15a1 or later refuses the access key. The error is `HiveMind refused this identity: too many failed handshakes`, also with the correct password. An attempt during the wait does not make the wait longer. `handshake_failures_per_key` and `handshake_failure_window` in the hivemind-core configuration set the two limits.
+
+In Python, a wrong password has these results:
+
+| Call | Result |
+| :--- | :--- |
+| `HiveMessageBusClient.connect(handshake_max_retries=3)` | Raises `ConnectionRefusedError` with the reason `the password is wrong`. The client continues to reconnect in the background. |
+| `HiveMessageBusClient.connect()` | Reconnects until the server refuses the access key, then raises `ConnectionRefusedError` with the reason `too many failed handshakes`. |
+| `AsyncHiveMessageBusClient.connect()`, with or without `handshake_max_retries` | Raises `ConnectionRefusedError` with the reason `the password is wrong`. |
+
+When the server already refuses the access key, each of these calls raises `ConnectionRefusedError` with the reason `too many failed handshakes`. After `too many failed handshakes`, wait 60 seconds and connect with a new client.
+
+The background reconnect of `HiveMessageBusClient` stops when you call `close()` or when the server refuses the access key. It does not start again by itself. `AsyncHiveMessageBusClient` has no background reconnect. When you catch the error, call `close()`, or `await client.close()` for the async client. Then make a new client with the correct password. `HiveMessageBusClient` keeps the reason of an earlier refusal. A second `connect()` on the same client raises that old reason when the handshake takes more than 5 seconds ([#399](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/399)).
 
 ## The hub does not answer
 
@@ -59,14 +79,13 @@ Error: could not reach HiveMind within 5s. Check the host and port in the identi
 
 Nothing listens at that host and port. Check `default_master` and `default_port` in the identity, and check that `hivemind-core listen` runs. In Python, `connect()` with no `handshake_max_retries` retries forever. Pass a number to get `RuntimeError("timed out waiting for handshake")`.
 
-## The hub key changed
+## The server key changed
 
 ```text
 Error: HiveMind refused this identity: the server Noise static key for 127.0.0.1:15678 does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client --app docs-sat forget-server' only if the master was reinstalled or replaced
-Check the access key and password with 'hivemind-client set-identity', and confirm the client is registered on the server with 'hivemind-core list-clients'.
 ```
 
-The hub shows a Noise key that is not the pinned key. The second line of `test-identity` is about the access key and does not apply here ([#326](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/326)).
+The server shows a Noise key that is not the pinned key. `test-identity` prints only the `forget-server` advice for this refusal.
 
 Fix: if you reinstalled or restored hivemind-core, stop every application that uses the identity. Run `hivemind-client --app <name> forget-server`. For an identity that only an HTTP client uses, the command lists the pin and does not remove it, so run it again with `--pinned-key <key>`, without `--host` and `--port`. Wait one minute, then start the applications again. If the client is refused again, [Forget a server key](security.md#forget-a-server-key) lists the causes.
 
