@@ -61,12 +61,16 @@ The key `session.pipeline` is in the `HELLO` only when the satellite has a pipel
 | `intents.pipeline` in the configuration of the satellite | `session.pipeline` in the `HELLO` |
 | :--- | :--- |
 | Not set, or an empty list | No key |
-| The same list, in the same order, as in the `mycroft.conf` of the `ovos-config` package on the satellite | No key |
+| The same list, in the same order, as in the `mycroft.conf` of the `ovos-config` package on the satellite. When the environment variable `OVOS_DEFAULT_CONFIG` names a file, the client compares with that file instead | No key |
 | Any other list | That list |
 
-`ovos-config autoconfigure --lang <lang> --platform <name>` writes a pipeline for each platform except `termux`. It is not the list of the package, so the `HELLO` of that satellite declares it. hivemind-core 5.4.20a1 ignores it there too.
+`ovos-config autoconfigure` can write a pipeline that is not the list of the package. The `HELLO` of that satellite then declares it. hivemind-core 5.4.20a1 does not use that pipeline either.
 
-The client adds no pipeline to a message that a program sends without a session, so hivemind-core 5.4.20a1 applies the pipeline of the server to it. A program that puts `Session().serialize()` in the context of a message sends a pipeline with it, also when the `HELLO` has none.
+A message can carry a pipeline in `context.session.pipeline`. hivemind-core 5.4.20a1 passes it to OVOS, and OVOS uses it for that message in place of the pipeline of the server. The result depends on how you send the message:
+
+- `client.emit()` and `client.emit_mycroft()` do not change a session that the message has. When the message has no session, the client adds one without a pipeline, and the pipeline of the server applies.
+- `Session().serialize()` always contains a pipeline: the list in the configuration of the satellite, or the list of the package when none is set. A program that puts it in the context of a message sends that pipeline, also when the `HELLO` has none.
+- The client also sends the messages on the bus that you give to `connect(bus=...)`, when their destination is `client.protocol.node_id`. When such a message has no session, the bus adds one with the same pipeline as `Session().serialize()`. To use the pipeline of the server, put a session without a pipeline in the context of the message: `{"session": {"session_id": client.session_id}}`.
 
 ## Message types
 
