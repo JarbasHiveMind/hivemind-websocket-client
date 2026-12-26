@@ -113,7 +113,7 @@ Do not use `--app` with the same access key for such an application. That comman
 
 For the sync client and the async client, a new address is a new first contact. A different IP address, host name or port has no `host:port` pin. The client trusts the key that it sees and pins it under the new address. It does not compare that key with the pin of the old address, which stays in the file. An IP address and a host name of one server are two addresses.
 
-The Noise handshake fails when the other machine does not know the password. The pin is the protection against a machine that knows the password. A server that offers only protocol 2 gets the legacy handshake, and the client does not check the pin there ([issue #362, a protocol 2 offer avoids the pin](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/362)).
+The Noise handshake fails when the other machine does not know the password. The pin is the protection against a machine that knows the password. The client checks the pin only in a protocol-v3 session.
 
 After the first connection to the new address, compare the two entries in `pinned_noise_keys`. The same key under both addresses means the same server. A different key means that the server has a new key, or that another machine answers. If you did not reinstall the server, stop the client and find out which machine has that address. A machine that completes the Noise handshake knows the password or the PSK that comes from it. If that machine is not yours, keep the client stopped and forget the pin of the new address. Then change the password on the server and on the client ([Steps](#steps), step 4).
 

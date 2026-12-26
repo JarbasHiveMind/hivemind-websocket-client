@@ -112,7 +112,7 @@ When there is no `--app`, no `--shared` and no shared file, each `hivemind-clien
 
 ## The refusal
 
-With no `app_name` and no shared file, `save()`, `create_keys()` and `connect()` raise `ValueError` before they write anything. The error is `SharedIdentityRefused`, a subclass of `ValueError`. Its message starts with `refusing to create` or `refusing to write a private key beside` and names the shared file. To fix it, do one of these:
+With no `app_name` and no shared file, `save()`, `create_keys()` and `connect()` raise `ValueError` before they write anything. The error is `SharedIdentityRefused`, a subclass of `ValueError`. Its message starts with `refusing to create`, `refusing to write a private key beside` or `refusing to pin a server key in`, and names the shared file. To fix it, do one of these:
 
 - Give the application a name: `NodeIdentity(app_name="<your-app>")`, and `hivemind-client --app <your-app> set-identity ...`.
 - Make the shared file on purpose: `hivemind-client --shared set-identity ...`.

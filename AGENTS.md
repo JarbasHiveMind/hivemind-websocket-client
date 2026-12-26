@@ -38,7 +38,7 @@ python3 docs/check_examples.py                           # docs tables against t
 
 - A change to `protocol.py`, `message.py`, `serialization.py`, `encryption.py` or `noise.py` stays compatible with deployed servers and satellites.
 - `connect()` on the sync and async clients takes `handshake_max_retries` and passes it to `wait_for_handshake()`. Keep this bound.
-- A refused access key is fatal: close code `AUTH_REJECTED_CLOSE_CODE = 1008` stops the client. A 1008 on an established session reconnects.
+- A refused access key is fatal: close code `AUTH_REJECTED_CLOSE_CODE = 1008` stops the client. A 1008 on an established session is not a refusal: the sync client reconnects, and the async client only emits `close`.
 - A pinned server key never changes by itself. A mismatch stops the client. `hivemind-client forget-server` or `NodeIdentity.forget_noise_key()` removes it.
 - `NodeIdentity` without `app_name` never creates `~/.config/hivemind/_identity.json`. Only an explicit `identity_file=` or `hivemind-client --shared` does (HIVEMIND-CRYPTO-1 §2).
 - `NodeIdentity` refuses an identity file that exists but does not parse (`IdentityFileCorrupted`).

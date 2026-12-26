@@ -104,7 +104,7 @@ The sync client picks the form of each frame in `emit()`:
 - `compress=True` compresses the binary frame. [Wire format](wire-format.md) gives the bit layout.
 - A frame whose metadata does not fit in 255 bytes goes as JSON text, except `BINARY`, which raises `MetadataTooLarge`.
 
-In a protocol-v3 session, the Noise transport encrypts each frame, text or binary, and sends it as a WebSocket binary message. The sync client and the HTTP client send a frame of more than 65000 bytes (`CHUNK_SIZE`) in chunks. The chunks of a binary frame start at 8192 bytes (`FIRST_CHUNK_SIZE`) and double. The async client does not split a frame ([issue #463](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/463)). The receivers in this package buffer the chunks and hand over the message after the last one, so `BinaryDataCallbacks` gets the whole message.
+In a protocol-v3 session, the Noise transport encrypts each frame, text or binary, and sends it as a WebSocket binary message. The sync client and the HTTP client send a frame of more than 65000 bytes (`CHUNK_SIZE`) in chunks. In the sync client, the chunks of a binary frame start at 8192 bytes (`FIRST_CHUNK_SIZE`) and double up to `CHUNK_SIZE`. The HTTP client sends chunks of `CHUNK_SIZE`, and the last chunk holds the rest. The async client does not split a frame ([issue #463](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/463)). The receivers in this package buffer the chunks and hand over the message after the last one, so `BinaryDataCallbacks` gets the whole message.
 
 The legacy handshake (protocol 2 and lower) encrypts a binary frame with `encrypt_bin`, and a text frame with `encrypt_as_json`. `encrypt_as_json` writes the ciphertext, the tag and the nonce as text in one of the encodings of `SupportedEncodings`. The server selects the encoding during the handshake.
 
@@ -141,7 +141,7 @@ def on_propagate(message):
 `on_hive_message` takes a message type. `on_payload` takes a message type and an inner type. `on_mycroft_message`, `on_shared_bus`, `on_broadcast`, `on_propagate`, `on_escalate`, `on_query` and `on_cascade` take an inner type.
 
 - `on_ping`, `on_hello`, `on_handshake` and `on_rendezvous` exist, but those types carry a plain dict, so these decorators raise `AttributeError`. Use `on_hive_message` for them.
-- A handler that raises one exception is never called again ([issue #434](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/434)).
+- With a decorator other than `on_hive_message`, a handler that raises one exception is never called again ([issue #434](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/434)).
 - The inner type must match exactly ([issue #338](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/338)).
 - The HTTP client has no `once()`, so only `on_hive_message` works with it.
 

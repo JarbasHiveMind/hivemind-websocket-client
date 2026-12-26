@@ -34,7 +34,7 @@ The server closed the connection with code 1008 and the reason `invalid api key`
 
 Fix: run `hivemind-core list-clients` on the server. Then store the right key with `hivemind-client --app <name> set-identity --key <key>`.
 
-A 1008 close on a session that was already established is a protocol error, not a refusal. The client logs a warning and reconnects.
+A 1008 close on a session that was already established is a protocol error, not a refusal. The client logs a warning. The sync client then reconnects. The async client does not, so call `connect()` again.
 
 ## A wrong password
 
@@ -88,7 +88,7 @@ If you did not reinstall or restore it, find out which machine answers at that a
 
 ## The client refuses to create the shared file
 
-The error is `SharedIdentityRefused`, a `ValueError`. Its message starts with `refusing to create` or `refusing to write a private key beside` and names the shared file. The identity has no `app_name`, and no shared file exists.
+The error is `SharedIdentityRefused`, a `ValueError`. Its message starts with `refusing to create`, `refusing to write a private key beside` or `refusing to pin a server key in`, and names the shared file. The identity has no `app_name`, and no shared file exists.
 
 Fix: put `--app <name>` before the subcommand, or pass `NodeIdentity(app_name="<name>")`. To make the shared file on purpose, run `hivemind-client --shared set-identity ...`. [Identity](identity.md#the-refusal) gives the details.
 
