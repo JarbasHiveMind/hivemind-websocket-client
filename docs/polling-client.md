@@ -55,7 +55,7 @@ The polling thread waits for a live session. Then, once a second, it gets `/get_
 
 Each request carries `authorization=base64(useragent:key)` as a query parameter. The client changes a `ws://` host to `http://`, and a `wss://` host to `https://`.
 
-The HTTP client has no `wait_for_*` methods and no `once()`, so the payload decorators do not work with it.
+The HTTP client has no `once()` and no method that waits for a message, such as `wait_for_message`. So the payload decorators do not work with it.
 
 ## Reference
 

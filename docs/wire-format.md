@@ -87,10 +87,10 @@ The binary subtypes are in [Messages](messages.md#binary-payloads).
 
 | Error | Cause |
 | :--- | :--- |
-| `MalformedBinaryFrame` | The decoder reads a type code with no type, a metadata length longer than the rest of the frame, a frame that ends too soon, or data that is not valid JSON or zlib |
+| `MalformedBinaryFrame` | The decoder reads a type code with no type, a metadata length longer than the rest of the frame, a frame that ends too soon, data that is not valid JSON or zlib, or a payload of a type other than `BINARY` that is not a JSON object |
 | `UnsupportedProtocolVersion` | The frame has a version above 1, or `get_bitstring()` gets `proto_version` above 1 |
 | `MetadataTooLarge` | The metadata is more than 255 bytes |
-| `MalformedWirePayload` | A `BINARY` payload that is not bytes, or another payload that is not a JSON object |
+| `MalformedWirePayload` | `get_bitstring()` gets a `BINARY` payload that is not bytes, or another payload that is not a JSON object. The `HiveMessage` constructor and `from_wire()` also raise it ([Payload rules](messages.md#payload-rules)) |
 
 All four are `ValueError` subclasses. The clients drop a frame that does not decode, and keep the connection.
 

@@ -58,7 +58,7 @@ The first script writes `docs/img/encoding-sizes-results.json`. The second write
 - This library is the reference client of the HiveMind wire protocol. A change to `protocol.py`, `message.py`, `serialization.py`, `encryption.py` or `noise.py` must stay compatible with deployed servers and satellites.
 - A refused access key is fatal. Do not turn the 1008 refusal into a reconnect loop.
 - `connect()` keeps its `handshake_max_retries` argument. Do not remove the bound.
-- `NodeIdentity` refuses an identity file that does not parse. Do not relax that check: a silent fallback makes a new Noise key, and every peer that pinned the old key then refuses the node.
+- `NodeIdentity` refuses an identity file that does not parse. Do not relax that check: a silent fallback loses the credentials, the pinned server keys and the trusted keys. When the lost file held a `name` or a `noise_key`, it also changes the Noise key. Every peer that pinned the old key then refuses the node.
 - A regression test fails before the fix and passes after it.
 - Dependencies use floor pins in `pyproject.toml`. Do not add lockfiles.
 - `docs/check_examples.py` compares the tables of these pages with the source. Run it after a change to a documented name or default.

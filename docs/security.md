@@ -109,7 +109,9 @@ For an application with its own identity file:
 
 For an application that reads the shared file as a fallback, stop every application that reads that file. Run `hivemind-client --shared set-identity --host <address>` once, with `wss://` and `--port` as in step 2. Then start them again. The command changes the address for all of them.
 
-Do not use `--app` with the same access key for such an application. That command makes a separate identity, which gets its own Noise key. hivemind-core refuses a second Noise key for one access key. To give the application its own identity, first add a client with a new access key on the server. Then run `hivemind-client --app <name> set-identity` with `--key`, `--password`, `--host`, `--port` and `--siteid`. A server with TLS needs `wss://` here too.
+To change the address for only one of these applications, stop it and run `hivemind-client --app <name> set-identity --host <address>`, with `wss://` and `--port` as in step 2. The command gives the application its own file with the credentials and the pinned server keys of the shared identity, and a copy of its Noise key. So hivemind-core accepts the application. The shared file does not change. Then start the application again. When the shared identity did not connect yet, the command stops before it writes.
+
+To give the application its own access key, first add a client with a new access key on the server. Then run `hivemind-client --app <name> set-identity` with `--key`, `--password`, `--host`, `--port` and `--siteid`. A server with TLS needs `wss://` here too.
 
 For the sync client and the async client, a new address is a new first contact. A different IP address, host name or port has no `host:port` pin. The client trusts the key that it sees and pins it under the new address. It does not compare that key with the pin of the old address, which stays in the file. An IP address and a host name of one server are two addresses.
 
@@ -181,7 +183,7 @@ The file is next to the static key. With the default name, the key is `unnamed-n
 
 - The file name is the static key file name with `_psks.json` in place of the extension.
 - Each entry name is the server `node_id`, with a 16-hex-digit SHA-256 tag of the access key in front. The file never holds the access key or the password.
-- The file holds at most 32 entries. A new entry pushes out the oldest.
+- The file holds at most 32 entries. When the file is full, a new entry removes one of the other entries.
 - The client ignores a cache file with any group or other permission bit set, a file larger than 1 MiB, and a damaged file. It then derives the key again.
 - When the server rejects a cached key, the client removes that entry. The next attempt derives from the current password.
 - A connection with a passed password does not read the entry for that server and access key, and removes it.
