@@ -67,7 +67,8 @@ The HTTP client has no `once()` and no method that waits for a message, such as 
 | `self_signed` | `True` | Not used by this client |
 | `http_timeout` | `30` | Seconds for each HTTP request (`HTTP_TIMEOUT`) |
 | `max_protocol_version` | `3` | Set `2` to force the legacy handshake |
-| `compress`, `binarize`, `share_bus`, `internal_bus`, `bin_callbacks` | as the WebSocket client | See [Install and connect](install-and-connect.md#reference) |
+| `compress`, `binarize`, `share_bus`, `bin_callbacks` | as the WebSocket client | See [Install and connect](install-and-connect.md#reference) |
+| `internal_bus` | `None` | Only its session ID is used. No message goes on this bus. Give the bus to `connect(bus=...)`. |
 
 `connect(bus=None, protocol=None, site_id=None, handshake_max_retries=5)` raises `ConnectionRefusedError` when the handshake does not complete after 5 retries. The WebSocket client retries with no limit by default.
 

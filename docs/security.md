@@ -123,7 +123,7 @@ An async client that has a `node_id` pin for the server and no `host:port` pin f
 
 ### What removes a pin
 
-A connection never removes or replaces a pin. Only `forget-server` does. When `KKpsk0` fails, for example because hivemind-core no longer has this node's key, the sync client and the async client retry once with `XXpsk2` on a new connection. That retry must show the pinned hivemind-core key too. A different key stops the client, and the client does not reconnect.
+A connection never removes or replaces a pin. Only `forget-server` does. When `KKpsk0` fails, for example because hivemind-core does not have the key of this node, the sync client and the async client retry once with `XXpsk2` on a new connection. That retry must show the pinned hivemind-core key too. A different key stops the client, and the client does not reconnect.
 
 ### Forget a server key
 
@@ -155,7 +155,7 @@ If the client is refused again after `forget-server`, check these causes:
 
 - A client of this identity was not stopped, and it wrote the old pin again.
 - The first line of the output names a different address. Add the `--host` and `--port` of the WebSocket listener. An HTTP address has no pin of its own.
-- hivemind-core 5.3.15a1 or later refuses an access key for a short time after 5 failed handshakes in 60 seconds. Failures before the repair count, and so do failures of other clients with the same access key. The client then raises `ConnectionRefusedError` with `too many failed handshakes`. An async client that has a pin and an HTTP client give the errors of the [example](#example) instead. Stop these clients, wait one minute, and start them again before you remove another pin.
+- hivemind-core 5.3.15a1 or later refuses an access key for a short time after 5 failed handshakes in 60 seconds. Failures before the repair count, and so do failures of other clients with the same access key. The client then raises `ConnectionRefusedError` with `too many failed handshakes`. An HTTP client raises `ConnectionRefusedError: HiveMind closed the session during the handshake` instead. Stop these clients, wait one minute, and start them again before you remove another pin.
 - The output lists a `node_id` pin, and the refused client is an async client or an HTTP client. Name the key of that pin.
 
 An application that reads the shared file as a fallback keeps its pins in the shared file. `forget-server` says so:

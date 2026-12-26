@@ -70,9 +70,9 @@ The background reconnect of `HiveMessageBusClient` stops when you call `close()`
 Error: could not reach HiveMind within 10s. Check the host and port in the identity file, and that hivemind-core is listening.
 ```
 
-Nothing listens at that host and port. Check `default_master` and `default_port` in the identity, and check that `hivemind-core listen` runs. In Python, `connect()` with no `handshake_max_retries` retries with no limit. Pass a number to get `RuntimeError("timed out waiting for handshake")`.
+Nothing listens at that host and port. Check `default_master` and `default_port` in the identity, and check that `hivemind-core listen` runs. In Python, `HiveMessageBusClient.connect()` with no `handshake_max_retries` retries with no limit. Pass a number to get `RuntimeError("timed out waiting for handshake")`. `AsyncHiveMessageBusClient.connect()` does not retry: it raises the `OSError` of the failed connection at once. `HiveMindHTTPClient.connect()` raises `requests.exceptions.ConnectionError`.
 
-A `wss://` address of a server with no TLS makes `connect()` wait with no end ([issue #418](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/418)). The CLI reports it after 10 seconds at most. Use `ws://`.
+A `wss://` address of a server with no TLS makes `HiveMessageBusClient.connect()` with no `handshake_max_retries` wait with no end ([issue #418](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/418)). The CLI reports it after 10 seconds at most. Use `ws://`.
 
 ## The server key changed
 
