@@ -53,7 +53,9 @@ client.shutdown()
 
 The polling thread waits for a live session. Then, once a second, it gets `/get_messages` and `/get_binary_messages` and dispatches each message. A server error ends the session. A network error leaves the session in place, and the next poll tries again. An unexpected answer to a poll can end the polling thread ([issue #468](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/468)).
 
-Each request carries `authorization=base64(useragent:key)` as a query parameter. The client changes a `ws://` host to `http://`, and a `wss://` host to `https://`.
+Each request carries `authorization=base64(useragent:key)` as a query parameter. After the Noise handshake, each request also carries a `proof` parameter. It shows that the request comes from the client that holds the session, because the access key is not a secret. The value is `<counter>.<HMAC-SHA256 in hex>`, and each request has its own. `SessionProof` in `hivemind_bus_client/session_proof.py` signs and checks it. A server that does not know the parameter ignores it. A session of the legacy handshake (`max_protocol_version=2`) has no proof.
+
+The client changes a `ws://` host to `http://`, and a `wss://` host to `https://`.
 
 The HTTP client has no `once()` and no method that waits for a message, such as `wait_for_message`. So the payload decorators do not work with it.
 
