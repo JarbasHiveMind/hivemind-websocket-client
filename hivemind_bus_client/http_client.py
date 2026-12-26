@@ -168,7 +168,7 @@ class HiveMindHTTPClient(threading.Thread):
             if transport is self.noise_transport:
                 self._session_proof = proof
         else:
-            proof = self._session_proof
+            proof = self._session_proof if operation == "disconnect" else None
         params = {"authorization": self.auth}
         if proof is not None:
             # requests encodes a form in the same way, and the proof covers
@@ -749,9 +749,18 @@ class HiveMindHTTPClient(threading.Thread):
             self.connected.clear()
             self.handshake_event.clear()
             self.noise_transport = None
-            self._session_proof = None
             if previous is self.protocol:
                 self.protocol.reset_connection_state()
+        if self._session_proof is not None:
+            # the server can still hold the previous session, and it refuses a
+            # new one while that is in use
+            try:
+                requests.post(f"{self.base_url}/disconnect",
+                              params=self._params("disconnect"),
+                              timeout=self.http_timeout)
+            except requests.RequestException as e:
+                LOG.warning(f"could not end the previous HTTP session: {e}")
+            self._session_proof = None
         url = f"{self.base_url}/connect"
         response = requests.post(url, params={"authorization": self.auth},
                                  timeout=self.http_timeout)
@@ -791,7 +800,10 @@ class HiveMindHTTPClient(threading.Thread):
         try:
             response = requests.post(url, params=self._params("disconnect"),
                                      timeout=self.http_timeout)
-            return response.json()
+            answer = response.json()
+            if response.ok:
+                self._session_proof = None
+            return answer
         finally:
             # even if the POST times out, the local session must not survive
             self._invalidate_local_session()

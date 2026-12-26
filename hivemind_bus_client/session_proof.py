@@ -9,21 +9,27 @@ import hashlib
 import hmac
 import re
 import threading
-from typing import Optional
 
 #: Label of the key derivation (HIVEMIND-TRANSPORT-1 §4.1).
 SESSION_PROOF_LABEL = b"HIVEMIND-HTTP-SESSION-PROOF-1"
 
 # no sign, no leading zero, no non-ASCII digit: one counter has one spelling
-_PROOF = re.compile(r"([1-9][0-9]{0,18})\.([0-9a-f]{64})")
+_PROOF = re.compile(r"([1-9][0-9]{0,17})\.([0-9a-f]{64})")
 
 
 class SessionProof:
-    """Signs the requests of one session, or checks them on the server."""
+    """Signs the requests of one session, or checks them on the server.
+
+    A client can have many requests on the way, so a counter may arrive late:
+    a poll can wait on a lost packet while a large message goes out in many
+    frames. The server accepts one that is less than ``WINDOW`` behind.
+    """
+    WINDOW = 4096
 
     def __init__(self, key: bytes):
         self._key = key
-        self._counter = 0
+        self._counter = 0  # the highest one signed, or accepted
+        self._seen = 0  # bit n: the counter _counter - n was accepted
         self._lock = threading.Lock()
 
     @property
@@ -46,16 +52,27 @@ class SessionProof:
             counter = self._counter
         return f"{counter}.{self._mac(operation, counter, body)}"
 
-    def verify(self, operation: str, body: bytes, proof: str) -> Optional[int]:
-        """The counter of a correct proof, or None.
+    @property
+    def used(self) -> bool:
+        """True after the first proof: from then on each request needs one."""
+        return self._counter > 0
 
-        A correct proof can still be a copy: the caller must refuse a counter
-        that it accepted before.
-        """
+    def verify(self, operation: str, body: bytes, proof: str) -> bool:
+        """Accept a correct proof, one time."""
         match = _PROOF.fullmatch(proof)
         if match is None:
-            return None
+            return False
         counter = int(match[1])
         if not hmac.compare_digest(self._mac(operation, counter, body), match[2]):
-            return None
-        return counter
+            return False
+        with self._lock:
+            if counter > self._counter:
+                shift = min(counter - self._counter, self.WINDOW)
+                self._seen = ((self._seen << shift) | 1) & ((1 << self.WINDOW) - 1)
+                self._counter = counter
+                return True
+            age = self._counter - counter
+            if age >= self.WINDOW or self._seen >> age & 1:
+                return False
+            self._seen |= 1 << age
+            return True

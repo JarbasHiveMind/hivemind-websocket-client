@@ -94,7 +94,7 @@ def test_the_vector_of_the_specification():
         "22f34b005c5e22120028520d280a90c468827d02ba2ac551997a81bcca63cb9f")
     assert transport.session_proof.verify(
         "send_message", b"message=aGk%3D&binary=1",
-        "7.f40015d6633d63a728d29a4909153dbce0fea33fd87ace95a75aa1df2cc41f16") == 7
+        "7.f40015d6633d63a728d29a4909153dbce0fea33fd87ace95a75aa1df2cc41f16")
 
 
 def test_a_proof_has_the_format_of_the_specification():
@@ -121,9 +121,9 @@ def test_each_request_carries_a_proof_of_the_bytes_it_sends(wire):
 
     operations = [urlsplit(r.url).path[1:] for r in wire]
     assert operations == ["send_message", "get_messages", "get_binary_messages", "disconnect"]
-    counters = [server.session_proof.verify(op, _body_of(r), _proof_of(r))
-                for op, r in zip(operations, wire)]
-    assert counters == [1, 2, 3, 4]
+    assert [_proof_of(r).split(".")[0] for r in wire] == ["1", "2", "3", "4"]
+    assert all(server.session_proof.verify(op, _body_of(r), _proof_of(r))
+               for op, r in zip(operations, wire))
 
 
 def test_disconnect_carries_a_proof_after_a_failed_send(wire):
@@ -133,7 +133,34 @@ def test_disconnect_carries_a_proof_after_a_failed_send(wire):
     c._invalidate_local_session()
     assert c.noise_transport is None
     c.disconnect()
-    assert server.session_proof.verify("disconnect", b"", _proof_of(wire[-1])) == 2
+    assert server.session_proof.verify("disconnect", b"", _proof_of(wire[-1]))
+
+
+def test_connect_ends_a_session_that_the_server_still_holds(wire, monkeypatch):
+    node, server = _transport_pair()
+    c = _client(node)
+    c.identity = MagicMock()
+    c.share_bus = False
+    monkeypatch.setattr(c, "wait_for_handshake", lambda **kwargs: None)
+    c.get_messages()
+    c.connect(protocol=c.protocol)
+    assert [urlsplit(r.url).path for r in wire] == ["/get_messages", "/disconnect", "/connect"]
+    assert server.session_proof.verify("disconnect", b"", _proof_of(wire[1]))
+    c.get_messages()
+    assert "proof" not in parse_qs(urlsplit(wire[-1].url).query)
+
+
+def test_a_late_request_is_accepted_one_time():
+    node, server = _transport_pair()
+    proofs = [node.session_proof.sign("get_messages") for _ in range(SessionProof.WINDOW + 1)]
+    check = lambda n: server.session_proof.verify("get_messages", b"", proofs[n - 1])
+    assert not server.session_proof.used
+    assert [check(n) for n in (1, 3, 2, 3, 2, 1)] == [True, True, True, False, False, False]
+    assert server.session_proof.used
+    assert check(SessionProof.WINDOW)
+    assert check(4) and not check(4)
+    assert check(SessionProof.WINDOW + 1)
+    assert not check(1)
 
 
 def test_no_proof_without_a_noise_session(wire):
@@ -145,13 +172,14 @@ def test_verify_refuses_every_other_request():
     node, server = _transport_pair()
     good = node.session_proof.sign("send_message", b"message=x")
     check = server.session_proof.verify
-    assert check("send_message", b"message=x", good) == 1
-    assert check("disconnect", b"message=x", good) is None
-    assert check("send_message", b"message=y", good) is None
+    assert not check("disconnect", b"message=x", good)
+    assert not check("send_message", b"message=y", good)
     mac = good.split(".")[1]
     for bad in ("", mac, f"2.{mac}", f"01.{mac}", f"+1.{mac}", f"١.{mac}",
                 good.upper(), good + "\n", f"1.{'é' * 64}", f"{'9' * 5000}.{mac}"):
-        assert check("send_message", b"message=x", bad) is None, bad[:20]
+        assert check("send_message", b"message=x", bad) is False, bad[:20]
     other, _ = _transport_pair()
-    assert check("send_message", b"message=x",
-                 other.session_proof.sign("send_message", b"message=x")) is None
+    assert not check("send_message", b"message=x",
+                     other.session_proof.sign("send_message", b"message=x"))
+    assert not server.session_proof.used
+    assert check("send_message", b"message=x", good)

@@ -199,8 +199,9 @@ class NoiseTransport:
         """Signs or checks the HTTP requests of this session.
 
         The secret input is the node-to-server CipherState key. The handshake
-        hash alone is not enough: a node that knows the transcript and guesses
-        the password could compute it, and test each guess against a proof.
+        hash alone is not enough: under KKpsk0 a party that recorded the
+        handshake and knows both static public keys could test password
+        guesses against a proof.
         """
         with self._session_proof_lock:
             if self._session_proof is None:
