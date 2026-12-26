@@ -755,12 +755,13 @@ class HiveMindHTTPClient(threading.Thread):
             # the server can still hold the previous session, and it refuses a
             # new one while that is in use
             try:
-                requests.post(f"{self.base_url}/disconnect",
-                              params=self._params("disconnect"),
-                              timeout=self.http_timeout)
+                ended = requests.post(f"{self.base_url}/disconnect",
+                                      params=self._params("disconnect"),
+                                      timeout=self.http_timeout)
+                if ended.ok:
+                    self._session_proof = None
             except requests.RequestException as e:
                 LOG.warning(f"could not end the previous HTTP session: {e}")
-            self._session_proof = None
         url = f"{self.base_url}/connect"
         response = requests.post(url, params={"authorization": self.auth},
                                  timeout=self.http_timeout)

@@ -150,7 +150,41 @@ def test_connect_ends_a_session_that_the_server_still_holds(wire, monkeypatch):
     assert "proof" not in parse_qs(urlsplit(wire[-1].url).query)
 
 
+@pytest.mark.parametrize("call", ["connect", "disconnect"])
+def test_the_proof_is_kept_until_the_server_ended_the_session(monkeypatch, call):
+    c = _client(_transport_pair()[0])
+    c.identity = MagicMock()
+    c.share_bus = False
+    monkeypatch.setattr(c, "wait_for_handshake", lambda **kwargs: None)
+    c._params("get_messages")
+    run = (lambda: c.connect(protocol=c.protocol)) if call == "connect" else c.disconnect
+    answers = {"/disconnect": 503, "/connect": 200}
+    sent = []
+
+    def post(url, params, timeout):
+        sent.append((urlsplit(url).path, "proof" in params))
+        status = answers[urlsplit(url).path]
+        return MagicMock(ok=status == 200, json=lambda: {})
+
+    with patch("hivemind_bus_client.http_client.requests.post", side_effect=post):
+        run()
+        assert c._session_proof is not None
+        assert "proof" not in c._params("get_messages")  # a new session, not proven yet
+        answers["/disconnect"] = 200
+        run()
+        assert c._session_proof is None
+    assert [proof for path, proof in sent if path == "/disconnect"] == [True, True]
+
+
+def test_a_frame_is_signed_for_the_session_that_encrypted_it(wire):
+    old, old_server = _transport_pair()
+    c = _client(_transport_pair()[0])
+    c._send_noise_frame(b"frame", old)
+    assert old_server.session_proof.verify("send_message", _body_of(wire[0]), _proof_of(wire[0]))
+
+
 def test_a_late_request_is_accepted_one_time():
+    assert SessionProof.WINDOW == 4096  # TRANSPORT-1 §4.1
     node, server = _transport_pair()
     proofs = [node.session_proof.sign("get_messages") for _ in range(SessionProof.WINDOW + 1)]
     check = lambda n: server.session_proof.verify("get_messages", b"", proofs[n - 1])
