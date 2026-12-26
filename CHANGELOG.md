@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.26a3](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.26a3) (2026-12-26)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.26a2...1.3.26a3)
+
+**Merged pull requests:**
+
+- docs: rewrite the README and add a docs folder [\#469](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/469) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.26a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.26a2) (2026-12-25)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.26a1...1.3.26a2)
@@ -374,10 +382,6 @@
 ## [1.2.11a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.11a2) (2026-10-20)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.11a1...1.2.11a2)
-
-**Merged pull requests:**
-
-- fix: encode and decode binary frames on bitstring 4 and 5 [\#310](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/310) ([goldyfruit](https://github.com/goldyfruit))
 
 ## [1.2.11a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.11a1) (2026-10-01)
 
