@@ -3,11 +3,11 @@
 covers: the bit layout of a binary frame, the 5-bit type codes, the binary subtypes, and the rules for an encoder or decoder in another language
 source: hivemind_bus_client/serialization.py:_get_bitstring_v1, hivemind_bus_client/serialization.py:decode_bitstring, hivemind_bus_client/util.py:cast2bytes
 generated: no
-verify: diff <(python <(awk '/^```python/{f=1;next} f&&/^```/{exit} f' docs/wire-format.md) 2>/dev/null) <(awk '/^```text/{f=1;next} f&&/^```/{exit} f' docs/wire-format.md)
+verify: python3 docs/check_examples.py
 see: messages.md
 -->
 
-A binary frame packs one `HiveMessage` into a bit string. `hivemind_bus_client/serialization.py` is the reference encoder and decoder. An implementation in another language must make the same bytes.
+A binary frame packs one `HiveMessage` into a bit string. A binary frame carries no `target_site_id` ([issue #380](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/380)). `hivemind_bus_client/serialization.py` is the reference encoder and decoder. An implementation in another language must make the same bytes.
 
 ## Example
 
@@ -23,13 +23,7 @@ back = decode_bitstring(frame.bytes)
 print(back.msg_type, back.bin_type, back.payload)
 ```
 
-```text
-00001001100000000010011110110111110100010000000100000010
-098027b7d10102
-HiveMessageType.BINARY 1 b'\x01\x02'
-```
-
-The 56 bits of the frame, from left to right:
+The frame is the 7 bytes `098027b7d10102`. The 56 bits of the frame, from left to right:
 
 | Bits | Value | Field |
 | :--- | :--- | :--- |
@@ -85,7 +79,7 @@ The encoder writes `{}` when there is no metadata. The decoder reads a metadata 
 | 10 | `RENDEZVOUS` |
 | 12 | `BINARY` |
 
-Code 11 was `THIRDPRTY`, which is removed. Code 11 and codes 13 to 31 have no type. A new type takes the next free code from 13, never 11. `INTERCOM` has no code, so it always travels as text, and `get_bitstring()` raises `ValueError` for it. `BINARY_ENCODABLE_TYPES` is the set of the types that have a code.
+Code 11 is reserved. Code 11 and codes 13 to 31 have no type. A new type takes the next free code from 13, never 11. `INTERCOM` has no code, so it always travels as text, and `get_bitstring()` raises `ValueError` for it. `BINARY_ENCODABLE_TYPES` is the set of the types that have a code.
 
 The binary subtypes are in [Messages](messages.md#binary-payloads).
 
@@ -93,10 +87,10 @@ The binary subtypes are in [Messages](messages.md#binary-payloads).
 
 | Error | Cause |
 | :--- | :--- |
-| `MalformedBinaryFrame` | The decoder reads a type code with no type, a metadata length longer than the rest of the frame, a frame that ends too soon, or data that is not valid JSON or zlib |
+| `MalformedBinaryFrame` | The decoder reads a type code with no type, a metadata length longer than the rest of the frame, a frame that ends too soon, data that is not valid JSON or zlib, or a payload of a type other than `BINARY` that is not a JSON object |
 | `UnsupportedProtocolVersion` | The frame has a version above 1, or `get_bitstring()` gets `proto_version` above 1 |
-| `MetadataTooLarge` | The metadata is more than 255 bytes. With `compressed=None`, the encoder tries the compressed form first |
-| `MalformedWirePayload` | A `BINARY` payload that is not bytes, or another payload that is not a JSON object |
+| `MetadataTooLarge` | The metadata is more than 255 bytes |
+| `MalformedWirePayload` | `get_bitstring()` gets a `BINARY` payload that is not bytes, or another payload that is not a JSON object. The `HiveMessage` constructor and `from_wire()` also raise it ([Payload rules](messages.md#payload-rules)) |
 
 All four are `ValueError` subclasses. The clients drop a frame that does not decode, and keep the connection.
 
@@ -107,7 +101,7 @@ All four are `ValueError` subclasses. The clients drop a frame that does not dec
 3. When the compressed flag is `1`, compress the metadata and the payload separately. Never compress the subtype or the raw bytes of a `BINARY` payload.
 4. Add the `0` padding on the left of the start marker, never on the right of the payload.
 5. Refuse an unassigned type code as malformed. Do not map it to another type.
-6. Test against the cross-platform vectors of `HiveMind-js/test/generate_vectors.py`. `tests/test_serialization.py` loads them, and skips the test when the file is not there.
+6. Test against the cross-platform vectors. `HiveMind-js/test/generate_vectors.py` writes them to `HiveMind-js/test/vectors.json`. `tests/test_serialization.py` loads that file, and skips the test when the file is not there.
 
 `get_bitstring(compressed=None)` makes both forms and returns the shorter one. For a short payload, the form without compression is often shorter.
 
