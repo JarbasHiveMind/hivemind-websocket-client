@@ -97,7 +97,7 @@ def test_a_frame_is_posted_base64_encoded_and_flagged_binary():
     data = post.call_args.kwargs["data"]
     assert data["binary"] == "1"
     assert pybase64.b64decode(data["message"]) == b"\x01\x02frame"
-    assert post.call_args.kwargs["params"] == {"authorization": c.auth}
+    assert post.call_args.kwargs["params"]["authorization"] == c.auth
     assert post.call_args.kwargs["timeout"] == c.http_timeout
 
 

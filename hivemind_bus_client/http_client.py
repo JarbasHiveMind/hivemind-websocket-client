@@ -2,7 +2,8 @@ import base64
 import json
 import threading
 import time
-from typing import List, Dict, Callable, Union, Optional
+from typing import Any, List, Dict, Callable, Union, Optional
+from urllib.parse import urlencode
 
 import pybase64
 import requests
@@ -148,6 +149,33 @@ class HiveMindHTTPClient(threading.Thread):
     @property
     def auth(self) -> str:
         return base64.b64encode(f"{self.useragent}:{self.key}".encode("utf-8")).decode("utf-8")
+
+    # Kept when a failure drops noise_transport: the server can still hold the
+    # session, and it refuses a /disconnect without a proof.
+    _session_proof = None
+    noise_transport = None
+
+    def _params(self, operation: str, data: Optional[Dict[str, Any]] = None,
+                transport=None) -> Dict[str, str]:
+        """Query parameters of a request, with the proof of the live session.
+
+        A server that does not know ``proof`` ignores it (TRANSPORT-1 §4.1).
+        ``transport`` names the session that a Noise frame belongs to.
+        """
+        transport = transport or self.noise_transport
+        if transport is not None:
+            proof = transport.session_proof
+            if transport is self.noise_transport:
+                self._session_proof = proof
+        else:
+            proof = self._session_proof if operation == "disconnect" else None
+        params = {"authorization": self.auth}
+        if proof is not None:
+            # requests encodes a form in the same way, and the proof covers
+            # the bytes of the body
+            body = urlencode(data).encode("utf-8") if data else b""
+            params["proof"] = proof.sign(operation, body)
+        return params
 
     @property
     def useragent(self) -> str:
@@ -596,8 +624,9 @@ class HiveMindHTTPClient(threading.Thread):
                                           cipher=self.cipher, encoding=self.json_encoding)
 
         url = f"{self.base_url}/send_message"
-        return requests.post(url, data={"message": payload},
-                             params={"authorization": self.auth},
+        data = {"message": payload}
+        return requests.post(url, data=data,
+                             params=self._params("send_message", data),
                              timeout=self.http_timeout)
 
     def _send_noise_frame(self, frame: bytes, transport) -> None:
@@ -621,12 +650,13 @@ class HiveMindHTTPClient(threading.Thread):
                             "connect() has already replaced; leaving the "
                             "current session untouched")
 
+        data = {"message": pybase64.b64encode(frame).decode("utf-8"),
+                "binary": "1"}
         try:
             response = requests.post(
                 f"{self.base_url}/send_message",
-                data={"message": pybase64.b64encode(frame).decode("utf-8"),
-                      "binary": "1"},
-                params={"authorization": self.auth},
+                data=data,
+                params=self._params("send_message", data, transport),
                 timeout=self.http_timeout)
         except Exception:
             # the send counter has advanced for this frame; a caught error
@@ -721,6 +751,17 @@ class HiveMindHTTPClient(threading.Thread):
             self.noise_transport = None
             if previous is self.protocol:
                 self.protocol.reset_connection_state()
+        if self._session_proof is not None:
+            # the server can still hold the previous session, and it refuses a
+            # new one while that is in use
+            try:
+                ended = requests.post(f"{self.base_url}/disconnect",
+                                      params=self._params("disconnect"),
+                                      timeout=self.http_timeout)
+                if ended.ok:
+                    self._session_proof = None
+            except requests.RequestException as e:
+                LOG.warning(f"could not end the previous HTTP session: {e}")
         url = f"{self.base_url}/connect"
         response = requests.post(url, params={"authorization": self.auth},
                                  timeout=self.http_timeout)
@@ -758,9 +799,12 @@ class HiveMindHTTPClient(threading.Thread):
         LOG.info("Disconnecting...")
         url = f"{self.base_url}/disconnect"
         try:
-            response = requests.post(url, params={"authorization": self.auth},
+            response = requests.post(url, params=self._params("disconnect"),
                                      timeout=self.http_timeout)
-            return response.json()
+            answer = response.json()
+            if response.ok:
+                self._session_proof = None
+            return answer
         finally:
             # even if the POST times out, the local session must not survive
             self._invalidate_local_session()
@@ -771,7 +815,7 @@ class HiveMindHTTPClient(threading.Thread):
         if not self.connected.is_set():
             raise ConnectionAbortedError("self.connect() needs to be called first!")
         url = f"{self.base_url}/get_messages"
-        response = requests.get(url, params={"authorization": self.auth},
+        response = requests.get(url, params=self._params("get_messages"),
                                 timeout=self.http_timeout).json()
         if response.get("error"):
             raise RuntimeError(response["error"])
@@ -782,7 +826,7 @@ class HiveMindHTTPClient(threading.Thread):
         if not self.connected.is_set():
             raise ConnectionAbortedError("self.connect() needs to be called first!")
         url = f"{self.base_url}/get_binary_messages"
-        response = requests.get(url, params={"authorization": self.auth},
+        response = requests.get(url, params=self._params("get_binary_messages"),
                                 timeout=self.http_timeout).json()
         if response.get("error"):
             raise RuntimeError(response["error"])

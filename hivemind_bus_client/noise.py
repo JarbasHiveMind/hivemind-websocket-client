@@ -20,6 +20,7 @@ Protocol version 2 and below are untouched: this module is only entered when
 both peers negotiate version 3.
 """
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -29,6 +30,7 @@ import threading
 from binascii import hexlify
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
+from hivemind_bus_client.session_proof import SESSION_PROOF_LABEL, SessionProof
 from hivemind_bus_client.util import check_password
 
 LOG = logging.getLogger("hivemind_bus_client.noise")
@@ -188,6 +190,28 @@ class NoiseTransport:
             hexlify(handshake.remote_pubkey).decode("utf-8")
             if handshake.remote_pubkey else None)
         self.handshake_hash: Optional[bytes] = handshake.handshake_hash
+        self._session_proof: Optional[SessionProof] = None
+        # not _send_lock: send_message() holds that one while it posts a frame
+        self._session_proof_lock = threading.Lock()
+
+    @property
+    def session_proof(self) -> SessionProof:
+        """Signs or checks the HTTP requests of this session.
+
+        The secret input is the node-to-server CipherState key. The handshake
+        hash alone is not enough: under KKpsk0 a party that recorded the
+        handshake and knows both static public keys could test password
+        guesses against a proof.
+        """
+        with self._session_proof_lock:
+            if self._session_proof is None:
+                send, receive = self._hs.split()
+                node_to_server = send if self._hs.initiator else receive
+                # HKDF-SHA256 (RFC 5869) with one output block
+                prk = hmac.new(self.handshake_hash, node_to_server.k, hashlib.sha256).digest()
+                self._session_proof = SessionProof(hmac.new(
+                    prk, SESSION_PROOF_LABEL + b"\x01", hashlib.sha256).digest())
+            return self._session_proof
 
     def encrypt_frame(self, payload: Union[str, bytes]) -> bytes:
         """Encrypt one outgoing message as a single Noise transport message.
