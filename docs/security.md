@@ -1,46 +1,46 @@
 # Security
 <!-- agent-hint
-covers: the Noise XXpsk2 and KKpsk0 handshakes, server key pinning, forget-server, and the Noise PSK cache
+covers: the Noise XXpsk2 and KKpsk0 handshakes, server key pinning, forget-server, TLS, and the Noise PSK cache
 source: hivemind_bus_client/noise.py, hivemind_bus_client/protocol.py:HiveMindSlaveProtocol, hivemind_bus_client/identity.py:pin_noise_key, hivemind_bus_client/scripts.py:forget_server
 generated: no
-verify: python -c "import hivemind_bus_client.noise as n; assert (n.NOISE_PATTERN_XX, n.NOISE_PATTERN_KK, n.NOISE_PSK_CACHE_SUFFIX, n.CHUNK_SIZE, n._MAX_CACHE_ENTRIES) == ('XXpsk2', 'KKpsk0', '_psks.json', 65000, 32); assert n.NOISE_SUITES[0] == '25519_ChaChaPoly_SHA256'"
+verify: python3 docs/check_examples.py
 see: polling-client.md
 -->
 
-The Noise Protocol Framework secures a protocol-v3 session. The password is the pre-shared key, and each side has a static X25519 key. This page explains the two handshakes, how the client pins the hub's key, and how it caches the derived key.
+The Noise Protocol Framework secures a protocol-v3 session. The password is the pre-shared key, and each side has a static X25519 key. This page explains the two handshakes, how the client pins the server key, how it treats TLS, and how it caches the derived key.
 
 ## Example
 
-The first connection to a hub runs `XXpsk2` and pins the hub's static key. The next connection has a pinned key and runs `KKpsk0`. The client log at `INFO` level shows the pattern:
+The first connection to a server runs `XXpsk2` and pins the server static key. The next connection has a pinned key and runs `KKpsk0`. At log level `INFO`, the client logs these lines:
 
 ```text
-INFO - starting protocol v3 handshake: Noise_KKpsk0_25519_ChaChaPoly_SHA256
-INFO - protocol v3 Noise session established (pattern=KKpsk0)
+starting protocol v3 handshake: Noise_KKpsk0_25519_ChaChaPoly_SHA256
+protocol v3 Noise session established (pattern=KKpsk0)
 ```
 
-When the hub presents a key that is not the pinned key, the client refuses the session and stops:
+When the server presents a key that is not the pinned key, the client refuses the session and stops. The sync client and the async client raise:
 
 ```text
-ConnectionRefusedError: HiveMind refused this identity: the server Noise static key for 127.0.0.1:15678 does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client --app docs-sat forget-server' only if the master was reinstalled or replaced
+ConnectionRefusedError: HiveMind refused this identity: the server Noise static key for <host>:<port> does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client --app <name> forget-server' only if the master was reinstalled or replaced
 ```
 
-The sync client and the async client give this error. With `handshake_max_retries=0` the sync client can raise `RuntimeError: timed out waiting for handshake` first.
+With `handshake_max_retries=0` the sync client can raise `RuntimeError: timed out waiting for handshake` first.
 
-The command contains `--app` when the identity has an application name. It does not contain the address. Add `--host` and `--port` when the client does not use the address in the identity ([issue #357, the command omits the address](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/357)).
+The command in the message contains `--app` when the identity has an application name. It does not contain the address. Add `--host` and `--port` when the client does not use the address in the identity ([issue #357, the command omits the address](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/357)).
 
-After a key change, the HTTP client can also fail with `ConnectionRefusedError: HiveMind closed the session during the handshake`, which does not name the key or the command. A wrong password can give the same error ([#361, HTTP error without the cause](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/361)).
+After a key change, the HTTP client can also fail with `ConnectionRefusedError: HiveMind closed the session during the handshake`, which does not name the key or the command. A wrong password can give the same error ([issue #361, the HTTP client gives no cause](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/361)).
 
 When the password is correct and hivemind-core has a new key, `forget-server` repairs this client too. [Forget a server key](#forget-a-server-key) shows how to select the pin.
 
 ## Steps
 
 1. Give the client and hivemind-core the same password. hivemind-core stores it with `hivemind-core add-client --password`, and the client with `hivemind-client --app <name> set-identity --password`. The password never goes on the wire.
-2. Connect once. The client trusts the hub key it sees and saves it in `pinned_noise_keys`.
+2. Connect once. The client trusts the server key that it sees and saves it in `pinned_noise_keys`.
 3. When hivemind-core has a new key, for example after a reinstall, repair each client:
    1. If the reinstall also removed the client database, add the client again with `hivemind-core add-client`. Use the same access key, password and permissions. Step 4 shows how to set the permissions.
    2. Stop every application that uses the identity.
    3. Run `hivemind-client --app <name> forget-server`. If the identity stores no address, add `--host <address>` and `--port <port>`.
-   4. If only an HTTP client uses the identity, the command lists the `node_id` pins and removes none. Run `hivemind-client --app <name> forget-server --pinned-key <key>` for the pin of this server, without `--host` and `--port`. [Forget a server key](#forget-a-server-key) shows an example.
+   4. If only an HTTP client uses the identity, the command lists the `node_id` pins and removes none. Run `hivemind-client --app <name> forget-server --pinned-key <key>` for the pin of this server, without `--host` and `--port`. See [Forget a server key](#forget-a-server-key).
    5. Wait one minute, then start the applications again.
 4. To change the password, change it on the server first, then on the client. hivemind-core has no command that changes a password, and `add-client` refuses an access key that exists:
    1. On the client, stop every application that uses the identity.
@@ -51,21 +51,21 @@ When the password is correct and hivemind-core has a new key, `forget-server` re
 
 ## The handshake
 
-The hub sends `HELLO` and `HANDSHAKE` in cleartext. `HANDSHAKE` lists the hub's highest protocol version and its Noise patterns and suites. The client runs Noise when the hub offers protocol 3 or higher, the client's `max_protocol_version` is 3, the client has a password, and both sides share a pattern and a suite. Else it falls back to the legacy handshake.
+The server sends `HELLO` and `HANDSHAKE` in cleartext. `HANDSHAKE` lists the highest protocol version of the server and its Noise patterns and suites. The client runs Noise when the server offers protocol 3 or higher, the client's `max_protocol_version` is 3, the client has a password, and both sides share a pattern and a suite. Else it falls back to the legacy handshake.
 
-In the legacy handshake, the client checks an envelope that the server makes from the password. If the envelope does not agree with the password, the client logs an error and closes the connection. Make sure that the server stores the same password for the access key of the client. The client also refuses a password that is too weak. This check is weaker than the Noise handshake. Use a server with protocol 3 when the client must authenticate the server.
+In the legacy handshake, the client checks an envelope that the server makes from the password. If the envelope does not agree with the password, the client logs an error and closes the connection. Make sure that the server stores the same password for the access key of the client. The client also refuses a password with less than 40 bits of strength, unless `HIVEMIND_DISABLE_PASSWORD_STRENGTH_CHECK` is `1`, `true`, `yes` or `on`. The envelope check is weaker than the Noise handshake. Use a server with protocol 3 when the client must authenticate the server.
 
 ```mermaid
 flowchart TD
-    A[HELLO and HANDSHAKE from the hub, cleartext] --> B{hub offers v3, client max_protocol_version is 3, password set?}
+    A[HELLO and HANDSHAKE from the server, cleartext] --> B{server offers v3, client max_protocol_version is 3, password set?}
     B -- no --> L[legacy handshake]
-    B -- yes --> C{key pinned for this server and hub offers KKpsk0?}
+    B -- yes --> C{key pinned for this server and server offers KKpsk0?}
     C -- yes --> KK[KKpsk0: 2 messages]
     C -- no --> XX[XXpsk2: 3 messages]
     KK --> R{handshake verifies?}
     XX --> R
-    R -- yes --> P{hub key equals the pin?}
-    P -- "no pin yet" --> PIN[pin the hub key] --> S[session established]
+    R -- yes --> P{server key equals the pin?}
+    P -- "no pin yet" --> PIN[pin the server key] --> S[session established]
     P -- yes --> S
     P -- no --> STOP[refuse and stop]
     R -- "no, after KKpsk0, sync or async client" --> RETRY[forget the cached PSK, retry once with XXpsk2, keep the pin]
@@ -75,10 +75,10 @@ flowchart TD
 
 | Item | Value | Source |
 | :--- | :--- | :--- |
-| Patterns | `XXpsk2` (always), `KKpsk0` (when the hub key is pinned) | `noise.py` |
+| Patterns | `XXpsk2` (always), `KKpsk0` (when the server key is pinned) | `noise.py` |
 | Suites, in order of preference | `25519_ChaChaPoly_SHA256`, then `25519_AESGCM_SHA256` | `NOISE_SUITES` |
-| PSK | argon2id of the password, salted with SHA-256 of the hub's `node_id` | `start_noise_handshake` |
-| Prologue | the hub's `HELLO` and `HANDSHAKE` payloads and the protocol name | `build_prologue` |
+| PSK | argon2id of the password, salted with SHA-256 of the server `node_id` | `start_noise_handshake` |
+| Prologue | the `HELLO` and `HANDSHAKE` payloads of the server and the protocol name | `build_prologue` |
 | Static key | `NodeIdentity.noise_key`, made on first use | `identity.py` |
 
 The prologue binds the cleartext negotiation into the handshake. A change to `HELLO` or `HANDSHAKE` on the way makes the handshake fail. A wrong password makes it fail too.
@@ -87,20 +87,15 @@ Before the session exists, the client accepts only `HELLO` and `HANDSHAKE`. On a
 
 After the handshake, the Noise transport encrypts every frame with sequential nonces, `HELLO` included. Set `max_protocol_version=2` on the client to force the legacy handshake.
 
-A `wss://` host adds TLS around the WebSocket. Noise gives the session its encryption and authentication with `ws://` and with `wss://`.
+## TLS
+
+A `wss://` host adds TLS around the WebSocket. With `self_signed=True`, the default, the sync client and the async client do not verify the server certificate. Pass `self_signed=False` to verify it. The HTTP client verifies the certificate of an `https://` or `wss://` server, and it does not use `self_signed`. Noise gives the session its encryption and authentication with `ws://` and with `wss://`.
 
 ## Server key pinning
 
-The sync client and the async client pin the server key under `host:port`, for example `127.0.0.1:15678`. A `ws://` or `wss://` scheme is not part of the id. The HTTP client pins it under the `node_id` from the server `HELLO`. A hivemind-core `node_id` is its RSA public key. One identity can hold both pins for one server:
+The sync client and the async client pin the server key under `host:port`, for example `127.0.0.1:15678`. A `ws://` or `wss://` scheme is not part of the id. The HTTP client pins it under the `node_id` from the server `HELLO`. A hivemind-core `node_id` is its RSA public key. One identity can hold both pins for one server, in `pinned_noise_keys`.
 
-```text
-"pinned_noise_keys": {
-    "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQE...": "553e1edb05949a98197c2d21bab0bda3...",
-    "127.0.0.1:15678": "553e1edb05949a98197c2d21bab0bda3..."
-}
-```
-
-Older async clients also pinned under `node_id`, or under `unknown` when the server sent no `node_id`. The async client checks that pin when no `host:port` pin exists. After Noise verifies the same key, the client copies the pin to `host:port`. The `host:port` pin always takes precedence, because `HELLO` is not authenticated. The sync client does not read a `node_id` pin.
+When no `host:port` pin exists, the async client also checks a pin under the `node_id`, or under `unknown` when the server sends no `node_id`. After Noise verifies the same key, the client copies the pin to `host:port`. The `host:port` pin always takes precedence, because `HELLO` is not authenticated. The sync client does not read a `node_id` pin.
 
 The pins are in the identity file, `~/.config/hivemind/<app>/_identity.json` for an application with a name.
 
@@ -135,25 +130,12 @@ Stop every client that uses the identity before you run `forget-server`. A clien
 `forget-server` removes the pin for one `host:port`. The defaults come from the identity. For a WebSocket client that connects to a different address, add `--host` and `--port`:
 
 ```bash
-hivemind-client --app docs-sat forget-server
+hivemind-client --app <name> forget-server
 ```
 
-```text
-forgot pinned key for 127.0.0.1:15678
-forgot the same key under the server node_id, where the HTTP client pins it
-the next connection will trust and pin the key it sees
-```
+The command prints `forgot pinned key for <host>:<port>`. When a `node_id` pin holds the same key, it also prints that it forgot the same key under the server `node_id`. Only the server has the private half of that key, so both pins belong to one server. The HTTP client then also trusts the next key that it sees.
 
-The second line appears when a `node_id` pin holds the same key. Only the server has the private half of that key, so both pins belong to one server. The HTTP client then also trusts the next key that it sees.
-
-The identity file does not record the address of a `node_id` pin. When its key differs from the `host:port` pin, or when no `host:port` pin exists, `forget-server` keeps the pin and lists it:
-
-```text
-no pinned key for 127.0.0.1:15678
-pinned servers: none
-these pins are stored under a server node_id, which does not tell the address. To forget one, name its key:
-  --pinned-key 553e1edb05949a98...  (node_id: '-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQE...\n-----END PUBLIC KEY-----')
-```
+The identity file does not record the address of a `node_id` pin. When its key differs from the `host:port` pin, or when no `host:port` pin exists, `forget-server` keeps the pin and lists it with the text `--pinned-key <key>  (node_id: ...)`.
 
 Name the key to remove that pin. When the async client or the HTTP client refuses a key that contradicts a `node_id` pin, its log can contain this command:
 
@@ -161,7 +143,7 @@ Name the key to remove that pin. When the async client or the HTTP client refuse
 hivemind-client --app docs-sat forget-server --pinned-key <key>
 ```
 
-`--pinned-key` needs the full key, which the output of `forget-server` contains. The example above shows a short form. `--pinned-key` never removes a `host:port` pin. An empty key is an error.
+`--pinned-key` needs the full key, which the output of `forget-server` contains. `--pinned-key` never removes a `host:port` pin. An empty key is an error.
 
 When `forget-server` removes a `host:port` pin and still lists a `node_id` pin, that pin can hold the old key or the current key of the server. The async client and the HTTP client accept only the key in the pin. Name that key only when one of these clients refuses the server.
 
@@ -171,7 +153,7 @@ If the client is refused again after `forget-server`, check these causes:
 
 - A client of this identity was not stopped, and it wrote the old pin again.
 - The first line of the output names a different address. Add the `--host` and `--port` of the WebSocket listener. An HTTP address has no pin of its own.
-- hivemind-core refuses an access key for a short time after 5 failed handshakes in 60 seconds. Failures before the repair count, and so do failures of other clients with the same access key. The client then raises `ConnectionRefusedError` with `too many failed handshakes`. An async client that has a pin and an HTTP client give the errors of the [table](#example) instead. Stop these clients, wait one minute, and start them again before you remove another pin.
+- hivemind-core 5.3.15a1 or later refuses an access key for a short time after 5 failed handshakes in 60 seconds. Failures before the repair count, and so do failures of other clients with the same access key. The client then raises `ConnectionRefusedError` with `too many failed handshakes`. An async client that has a pin and an HTTP client give the errors of the [example](#example) instead. Stop these clients, wait one minute, and start them again before you remove another pin.
 - The output lists a `node_id` pin, and the refused client is an async client or an HTTP client. Name the key of that pin.
 
 An application that reads the shared file as a fallback keeps its pins in the shared file. `forget-server` says so:
@@ -182,7 +164,7 @@ An application that reads the shared file as a fallback keeps its pins in the sh
 
 ## The PSK cache
 
-argon2id runs with `time_cost=3` and `memory_cost=64 MiB`. On a small board it takes seconds. The result changes only when the password or the server's `node_id` changes, so the client derives it once and keeps it. The source of the password decides where:
+argon2id runs with `time_cost=3` and `memory_cost=64 MiB`. On a small board it takes seconds. The result changes only when the password or the server `node_id` changes, so the client derives it once and keeps it. The source of the password decides where:
 
 | Password | Where the derived key is |
 | :--- | :--- |
@@ -195,21 +177,16 @@ For one server, the derived key is as good as the password. `_identity.json` alr
 
 The client compares the password with the one in the identity file. A password that an application sets on the `NodeIdentity` object without `save()` is not in the file, so it counts as a passed password.
 
-The file is next to the static key:
-
-```text
-unnamed-node_noise.key
-unnamed-node_noise_psks.json
-```
+The file is next to the static key. With the default name, the key is `unnamed-node_noise.key` and the cache is `unnamed-node_noise_psks.json`.
 
 - The file name is the static key file name with `_psks.json` in place of the extension.
-- Each entry name is the hub `node_id`, with a 16-hex-digit SHA-256 tag of the access key in front. The file never holds the access key or the password.
+- Each entry name is the server `node_id`, with a 16-hex-digit SHA-256 tag of the access key in front. The file never holds the access key or the password.
 - The file holds at most 32 entries. A new entry pushes out the oldest.
 - The client ignores a cache file with any group or other permission bit set, a file larger than 1 MiB, and a damaged file. It then derives the key again.
-- When the hub rejects a cached key, the client removes that entry. The next attempt derives from the current password.
+- When the server rejects a cached key, the client removes that entry. The next attempt derives from the current password.
 - A connection with a passed password does not read the entry for that server and access key, and removes it.
 - When the client must remove an entry from a file that it ignores, it deletes the whole file.
-- `set-identity --password` with a changed password deletes the whole file. Without this step, the first connection to each hub fails once before the client removes the stale entry.
+- `set-identity --password` with a changed password deletes the whole file. Without this step, the first connection to each server fails once before the client removes the stale entry.
 
 ### A slow device
 
