@@ -63,11 +63,11 @@ class BinaryDataCallbacks:
                            utterance: str,
                            lang: str,
                            file_name: str):
-        LOG.warning(f"Ignoring received binary TTS audio: {utterance} with {len(bin_data)} bytes")
+        LOG.warning(f"Ignoring received binary TTS audio: {len(bin_data)} bytes")
 
     def handle_receive_file(self, bin_data: bytes,
                             file_name: str):
-        LOG.warning(f"Ignoring received binary file: {file_name} with {len(bin_data)} bytes")
+        LOG.warning(f"Ignoring received binary file: {len(bin_data)} bytes")
 
 
 class HiveMessageWaiter:
@@ -1287,7 +1287,7 @@ class HiveMessageBusClient(OVOSBusClient):
                 raise ValueError('You must execute run_forever() '
                                  'before emitting messages')
             if not self.connected_event.wait(self._EMIT_NOT_CONNECTED_GRACE):
-                raise RuntimeError(f"Can not send messages before opening the websocket connection. Failed to emit : {message.serialize()}")
+                raise RuntimeError(f"Can not send messages before opening the websocket connection. Failed to emit : {message.msg_type}")
         self._wait_for_session(message)
 
         try:

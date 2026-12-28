@@ -534,7 +534,8 @@ class HiveMessage:
                 f"a wire frame must be an object carrying the envelope, got "
                 f"{type(frame).__name__} (HIVEMIND-MSG-1 §2)")
         if "msg_type" not in frame:
-            raise MalformedWirePayload(f"not a HiveMind message: {frame}")
+            raise MalformedWirePayload(
+                "not a HiveMind message: the frame has no msg_type")
         kwargs = dict(frame)
         msg_type = kwargs.pop("msg_type")
         if "payload" not in kwargs:
@@ -585,7 +586,7 @@ class HiveMessage:
             except Exception:
                 pass  # not a mycroft message
 
-        raise ValueError(f"not a HiveMind message: {payload}")
+        raise ValueError("not a HiveMind message")
 
     def __getitem__(self, item):
         if not isinstance(self._payload, dict):
