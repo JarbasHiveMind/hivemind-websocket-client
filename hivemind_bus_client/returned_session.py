@@ -33,7 +33,7 @@ class ReturnedSession:
             self.hub_session = {
                 **{k: deepcopy(carrier[k]) for k in self._SESSION_STATE_FIELDS
                    if k in carrier},
-                "session_id": self.session_id, "site_id": self.site_id}
+                "session_id": carrier["session_id"], "site_id": self.site_id}
 
     def _add_session(self, context: dict) -> None:
         """Give an outgoing context its session.

@@ -80,6 +80,15 @@ class Satellite:
         _wait_for(arrived)
         return arrived()
 
+    def reconnect(self, site_id):
+        """Close the connection and connect again with another site."""
+        if self.kind == "async":
+            self._run(self.client.close())
+            self._run(self.client.connect(site_id=site_id))
+        else:
+            self.client.disconnect() if self.kind == "http" else self.client.close()
+            self.client.connect(site_id=site_id)
+
     def close(self):
         if self.kind == "async":
             self._run(self.client.close())
@@ -188,6 +197,18 @@ def test_a_new_site_is_sent_and_the_persona_stays(satellites):
     _answer(kitchen, kitchen.say("summon Alice"), "Alice is here", persona_id="Alice")
 
     kitchen.client.site_id = "garage"
+
+    question = kitchen.say("who are you")
+    assert question.context["session"]["site_id"] == "garage"
+    assert _persona(question) == "Alice"
+
+
+@pytest.mark.parametrize("satellites", ["sync", "async", "http"], indirect=True)
+def test_a_connection_with_a_new_site_keeps_the_persona(satellites):
+    kitchen, _ = satellites
+    _answer(kitchen, kitchen.say("summon Alice"), "Alice is here", persona_id="Alice")
+
+    kitchen.reconnect("garage")
 
     question = kitchen.say("who are you")
     assert question.context["session"]["site_id"] == "garage"
