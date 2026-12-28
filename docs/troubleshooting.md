@@ -36,7 +36,7 @@ If the application passes the value that you correct, the access key or the pass
 
 The server closed the connection with code 1008 and the reason `invalid api key`. The access key is not in the server database, or the server revoked it. The client does not reconnect, because the same key fails each time. In Python, `connect()` raises `ConnectionRefusedError`.
 
-Fix: run `hivemind-core export-clients` on the server. It prints the full access keys, which `list-clients` shortens in a terminal of 80 columns. Then store the right key with `hivemind-client --app <name> set-identity --key <key>`.
+Fix: run `hivemind-core export-clients` on the server. It prints the full access keys, which `list-clients` shortens in a terminal of 80 columns. Then store the right key with `hivemind-client --app <name> set-identity --key <key>`. For an application that reads the shared file, write `--shared` in place of `--app <name>`. With `--app <name>`, such an application gets its own file with the new key, but with no password and no host.
 
 A 1008 close on a session that was already established is a protocol error, not a refusal. The client logs a warning. The sync client then reconnects. The async client does not, so call `connect()` again.
 
@@ -101,7 +101,7 @@ First check that the client has the correct host and port. Then do these steps, 
    Do not copy the key from `list-clients`. In a terminal of 80 columns, that command shortens the key, and `add-client` with the short key makes a second client.
 
 3. Stop hivemind-core. A server that runs can write the old password back.
-4. Store the password on the server. From hivemind-core 4.0.0 to 4.13.20a1, `add-client` with the access key of a registered client replaces its password:
+4. Store the password on the server. From hivemind-core 4.0.0 to 4.13.20a1, `add-client` with the access key of a registered client replaces its password. It also removes the administrator status, so add `--admin true` when `is_admin` was `True`:
 
    ```bash
    hivemind-core add-client --name <client name> --access-key <key> --password <password>
@@ -109,7 +109,7 @@ First check that the client has the correct host and port. Then do these steps, 
 
    This command also replaces the name and the encryption key of the client. A client that connects with a password does not need the encryption key, unless the application also passes `crypto_key` to the client. For such an application, add `--crypto-key <key>` with the value that the application passes. Without it, `add-client` makes a new key, and the application can fail to connect.
 
-   The command also removes the administrator status, so add `--admin true` when `is_admin` was `True`. It keeps the permitted message types and the blacklists.
+   The command keeps the permitted message types and the blacklists.
 
 5. Start hivemind-core.
 6. Store the same password on the client. If the application passes the password to the client itself, change it there and do not run this command:
