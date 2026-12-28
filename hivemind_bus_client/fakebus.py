@@ -59,7 +59,9 @@ class AsyncFakeHiveMessageBus:
     - **Real routing-context injection.** For ``HiveMessageType.BUS``
       messages, ``emit()`` injects the same ``context["source"]``,
       ``platform``, ``destination``, and ``session`` keys the real
-      client would, so downstream session-aware tests behave identically.
+      client would. The fake does not keep the session state that the
+      server returned: the next message carries only ``session_id`` and
+      ``site_id``.
     - **Real internal-bus dispatch.** Mycroft handlers registered via
       ``on()`` (when the event name is not a ``HiveMessageType``) attach
       to a real :class:`ovos_utils.fakebus.FakeBus`, just like the real

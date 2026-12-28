@@ -121,6 +121,27 @@ class TestSessionEchoedOnNextEmit(unittest.TestCase):
         self.assertEqual(sess["session_id"], client.session_id)
         self.assertNotIn("response_mode", sess)
 
+    def test_a_new_session_id_during_an_answer_starts_without_the_old_state(self):
+        client = _client()
+
+        class SwitchesSession(str):
+            """Another thread sets client.session_id while the answer is stored."""
+
+            def __deepcopy__(self, memo):
+                client.session_id = "conversation-2"
+                return str(self)
+
+        reply = Message("speak", {"utterance": "Alice is here"},
+                        {"session": {"session_id": client.session_id,
+                                     "persona_id": SwitchesSession("Alice")}})
+        client._handle_hive_protocol(HiveMessage(HiveMessageType.BUS, reply))
+        self.assertEqual(client.session_id, "conversation-2")
+
+        client.emit(Message("recognizer_loop:utterance", {"utterances": ["a"]}))
+
+        self.assertEqual(set(_sent_session(client)), {"session_id", "site_id"})
+        self.assertEqual(_sent_session(client)["session_id"], "conversation-2")
+
     def test_two_clients_keep_their_own_pending_question(self):
         first, second = _client(), _client()
         self.assertNotEqual(first.session_id, second.session_id)

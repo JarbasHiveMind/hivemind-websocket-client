@@ -3,9 +3,7 @@ import json
 import random
 import socket
 import ssl
-import time
 from collections.abc import Callable
-from copy import deepcopy
 from threading import Event, Lock, Thread, Timer, current_thread
 from typing import Optional, Union
 
@@ -39,6 +37,7 @@ from hivemind_bus_client.identity import NodeIdentity, shared_identity_for
 from hivemind_bus_client.keepalive import websocket_keepalive_options
 from hivemind_bus_client.message import HiveMessage, HiveMessageType, shape_error
 from hivemind_bus_client.noise import NoiseTransportFailed
+from hivemind_bus_client.returned_session import ReturnedSession
 from hivemind_bus_client.serialization import (
     BINARY_ENCODABLE_TYPES,
     HiveMindBinaryPayloadType,
@@ -171,7 +170,7 @@ class _ClientEmitter(EventEmitter):
             LOG.exception(f"the listener {f} emitted before the handshake")
 
 
-class HiveMessageBusClient(OVOSBusClient):
+class HiveMessageBusClient(ReturnedSession, OVOSBusClient):
     # emit() grace window (seconds) for the "connection not currently open"
     # case. Kept short and non-configurable on purpose: it only exists to let
     # a send that races the final moments of a handshake still succeed. It is
@@ -182,13 +181,6 @@ class HiveMessageBusClient(OVOSBusClient):
 
     # seconds emit() waits for the handshake of an open connection
     _EMIT_HANDSHAKE_TIMEOUT = 10.0
-
-    # The session state record the hub last returned for this client's own
-    # session_id (OVOS-SESSION-1 §2.1). Override fields such as pipeline and
-    # blacklisted_skills belong to the node and are never kept.
-    _SESSION_STATE_FIELDS = ("active_handlers", "converse_handlers",
-                             "response_mode", "intent_context")
-    hub_session: Optional[dict] = None
 
     def __init__(self, key: Optional[str] = None,
                  password: Optional[str] = None,
@@ -1179,16 +1171,7 @@ class HiveMessageBusClient(OVOSBusClient):
         # delivered every frame twice, the first time without those steps.
         # Emit directly only when no protocol delivers to this bus.
         if message.msg_type == HiveMessageType.BUS:
-            # read the carrier as the hub sent it: emitting to internal_bus
-            # stamps this client's own default session onto a frame that has
-            # none, and those defaults are not hub state
-            carrier = message.payload.context.get("session")
-            if (isinstance(carrier, dict)
-                    and carrier.get("session_id") == self.session_id):
-                self.hub_session = {
-                    **{k: deepcopy(carrier[k]) for k in self._SESSION_STATE_FIELDS
-                       if k in carrier},
-                    "session_id": self.session_id, "site_id": self.site_id}
+            self._keep_returned_session(message.payload)
             if not self._protocol_delivers_bus():
                 self.internal_bus.emit(message.payload)
         self.emitter.emit(message.msg_type, message)  # hive message
@@ -1249,7 +1232,7 @@ class HiveMessageBusClient(OVOSBusClient):
        
         Notes:
             - For messages with msg_type == HiveMessageType.BUS, the function will ensure the payload.context contains routing fields (source, platform, destination, session) and will emit the payload to the client's internal bus before sending.
-            - A BUS message that carries no session is sent with the session state record (active_handlers, converse_handlers, response_mode, intent_context) the hub last returned for this client's session_id (hub_session), minus an expired response_mode, or with only session_id and site_id before any reply. A session set by the caller is never replaced.
+            - A BUS message that carries no session is sent with the session state record (active_handlers, converse_handlers, response_mode, intent_context) and the persona_id the server last returned for this client's session_id (hub_session), minus an expired response_mode, or with only session_id and site_id before any reply. A session set by the caller is never replaced.
             - This method transmits the message over the client's WebSocket and may perform serialization, optional compression, and optional encryption depending on client configuration.
        
         Raises:
@@ -1302,21 +1285,7 @@ class HiveMessageBusClient(OVOSBusClient):
                     updated_payload.context["platform"] = self.useragent
                 if "destination" not in updated_payload.context:
                     updated_payload.context["destination"] = "HiveMind"
-                if not updated_payload.context.get("session"):
-                    # the client is the authority for its own session: send
-                    # back the latest one the hub returned, so state such as
-                    # response_mode survives to the next turn
-                    updated_payload.context["session"] = deepcopy(
-                        self.hub_session or {})
-                    mode = updated_payload.context["session"].get("response_mode")
-                    if isinstance(mode, dict) and mode.get("expires_at", float("inf")) <= time.time():
-                        # an expired response mode is inert (OVOS-CONVERSE-1 §2.2)
-                        del updated_payload.context["session"]["response_mode"]
-                session = updated_payload.context["session"]
-                if not session.get("session_id"):
-                    session["session_id"] = self.session_id
-                if not session.get("site_id"):
-                    session["site_id"] = self.site_id
+                self._add_session(updated_payload.context)
                 message.payload = updated_payload
 
                 # also send event to client registered handlers, except when the
