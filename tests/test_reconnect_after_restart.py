@@ -46,7 +46,7 @@ def _connect_with_stale_session(client, protocol):
 
 def test_connect_drops_the_previous_sessions_noise_transport():
     client = _client()
-    protocol = MagicMock()
+    protocol = MagicMock(deriving_key=False)
     # the handshake the protocol would complete for the new session
     protocol.start_handshake.side_effect = lambda: client.handshake_event.set()
 
@@ -57,7 +57,7 @@ def test_connect_drops_the_previous_sessions_noise_transport():
 
 def test_connect_handshakes_again_after_a_listener_restart():
     client = _client()
-    protocol = MagicMock()
+    protocol = MagicMock(deriving_key=False)
     protocol.start_handshake.side_effect = lambda: client.handshake_event.set()
 
     _connect_with_stale_session(client, protocol)

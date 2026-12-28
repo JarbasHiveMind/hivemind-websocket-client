@@ -27,8 +27,6 @@ from hivemind_bus_client.scripts import forget_server
 
 PASSWORD = "pinned-horse-battery-staple-92"
 KEY = "two-clients-key"
-#: The async client reports a failed KKpsk0 as a handshake timeout.
-NOT_CONNECTED = (ConnectionRefusedError, RuntimeError)
 OTHER_SERVER = {"other.example:5678": "ee" * 32, "other-node-id": "ee" * 32}
 
 
@@ -175,7 +173,7 @@ def test_forget_server_repairs_both_clients_of_an_identity(server, identity, con
 
     server.change_noise_key()
     for connect in (connect_ws, _connect_http):
-        with pytest.raises(NOT_CONNECTED):
+        with pytest.raises(ConnectionRefusedError):
             connect(identity, server)
     assert _pins(identity) == old
 
@@ -243,7 +241,7 @@ def test_forget_server_after_the_http_client_is_repaired(server, identity, conne
     _connect_http(identity, server)
     new_key = _pins(identity)[node_id]
     assert new_key != old_key
-    with pytest.raises(NOT_CONNECTED):
+    with pytest.raises(ConnectionRefusedError):
         connect_ws(identity, server)
 
     output = _forget_server(identity)

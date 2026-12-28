@@ -208,20 +208,28 @@ def test_tampered_negotiation_aborts_handshake(monkeypatch):
     # handshake transcripts disagree and the handshake MUST abort
     original = HiveMindSlaveProtocol.start_noise_handshake
 
-    def tampered(self, server_payload):
+    def tampered(self, server_payload, *args, **kwargs):
         doctored = dict(server_payload)
         doctored["max_protocol_version"] = 3
         doctored["binarize"] = not doctored.get("binarize", False)
-        return original(self, doctored)
-
-    monkeypatch.setattr(HiveMindSlaveProtocol, "start_noise_handshake", tampered)
+        return original(self, doctored, *args, **kwargs)
 
     b, m = _master()
     try:
         b.start_all()
+        # the same credentials work when nothing is tampered with
+        control = _make_client(m.network_protocol.url, "matrix-key",
+                               MATRIX_PASSWORD)
+        control.connect(site_id="matrix-site", handshake_max_retries=1)
+        assert control.noise_transport is not None
+        control.close()
+        assert _wait_for(lambda: not m.connected_peers())
+
+        monkeypatch.setattr(HiveMindSlaveProtocol, "start_noise_handshake", tampered)
         client = _make_client(m.network_protocol.url, "matrix-key",
                               MATRIX_PASSWORD)
-        with pytest.raises(Exception):
+        # the server cannot authenticate message 1 over its own prologue
+        with pytest.raises(ConnectionRefusedError, match="InvalidTag"):
             client.connect(site_id="matrix-site", handshake_max_retries=1)
         assert not client.handshake_event.is_set()
         assert client.noise_transport is None

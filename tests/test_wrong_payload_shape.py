@@ -41,8 +41,10 @@ BAD = {
     "two-levels-down": wrapped("propagate", wrapped("broadcast", PLAIN)),
     "unknown-inner-type": wrapped("cascade", {"msg_type": "nonsense", "payload": {}}),
     # a HiveMessage of a type that the receiver does not take
-    "cascade-ping": wrapped("cascade", {"msg_type": "ping", "payload": {"x": 1}}),
-    "cascade-broadcast": wrapped("cascade", wrapped("broadcast", BUS)),
+    "cascade-ping": wrapped("cascade", {"msg_type": "ping", "payload": {"x": 1}},
+                            metadata={"is_response": True}),
+    "cascade-broadcast": wrapped("cascade", wrapped("broadcast", BUS),
+                                 metadata={"is_response": True}),
     "query-ping": wrapped("query", {"msg_type": "ping", "payload": {"x": 1}}),
     "query-intercom": wrapped("query", {"msg_type": "intercom", "payload": {"x": 1}}),
     # a bus message with fields of a wrong type

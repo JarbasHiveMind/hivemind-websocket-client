@@ -130,7 +130,7 @@ class TestHandshakeAfterNoiseEstablished:
         message = HiveMessage(HiveMessageType.HANDSHAKE,
                               {"noise": {"patterns": ["XXpsk2"]}})
 
-        with patch.object(proto, "start_noise_handshake") as start:
+        with patch.object(proto, "_begin_noise_handshake") as start:
             with patch.object(proto, "receive_noise_handshake") as receive:
                 with patch.object(proto, "_emit") as emit:
                     proto.handle_handshake(message)
@@ -144,7 +144,7 @@ class TestHandshakeAfterNoiseEstablished:
         proto._noise_established = True
         proto.noise_handshake = None
 
-        with patch.object(proto, "start_noise_handshake") as start:
+        with patch.object(proto, "_begin_noise_handshake") as start:
             with patch.object(proto, "_legacy_start_handshake") as legacy:
                 with patch.object(proto, "_emit") as emit:
                     proto.start_handshake()
@@ -389,10 +389,11 @@ class TestHandleQuery:
 
 
 def _make_cascade_msg(utterance: str = "hello") -> HiveMessage:
-    """Helper to build a CASCADE(BUS) message."""
+    """Helper to build a CASCADE(BUS) answer."""
     inner = HiveMessage(HiveMessageType.BUS,
                         {"type": "speak", "data": {"utterance": utterance}, "context": {}})
-    return HiveMessage(HiveMessageType.CASCADE, payload=inner)
+    return HiveMessage(HiveMessageType.CASCADE, payload=inner,
+                       metadata={"is_response": True})
 
 
 class TestCascadeAggregator:
@@ -544,7 +545,8 @@ class TestHandleCascade:
         """CASCADE with a non-BUS inner payload is ignored."""
         proto = self._make_protocol_with_bus()
         inner = HiveMessage(HiveMessageType.PING, {"flood_id": "x"})
-        cascade_msg = HiveMessage(HiveMessageType.CASCADE, payload=inner)
+        cascade_msg = HiveMessage(HiveMessageType.CASCADE, payload=inner,
+                                  metadata={"is_response": True})
 
         proto.handle_cascade(cascade_msg)
 
