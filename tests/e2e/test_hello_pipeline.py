@@ -25,7 +25,7 @@ OWN_PIPELINE = ["ovos-padatious-pipeline-plugin-high",
 def configure(tmp_path, monkeypatch):
     """Write the ``intents`` section of the user's ``mycroft.conf``."""
     # the layers of the host can hold a pipeline too
-    for layer in ("distribution", "system", "assistant"):
+    for layer in ("distribution", "system", "remote", "assistant"):
         monkeypatch.setattr(Configuration, layer, LocalConf(None), raising=False)
 
     def write(intents):

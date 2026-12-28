@@ -68,9 +68,9 @@ The key `session.pipeline` is in the `HELLO` only when the satellite has a pipel
 
 A message can carry a pipeline in `context.session.pipeline`. hivemind-core 5.4.20a1 passes it to OVOS, and OVOS uses it for that message in place of the pipeline of the server. The result depends on how you send the message:
 
-- `client.emit()` and `client.emit_mycroft()` do not change a session that the message has. When the message has no session, the client adds one without a pipeline, and the pipeline of the server applies.
-- `Session().serialize()` always contains a pipeline: the list in the configuration of the satellite, or the list of the package when none is set. A program that puts it in the context of a message sends that pipeline, also when the `HELLO` has none.
-- The client also sends the messages on the bus that you give to `connect(bus=...)`, when their destination is `client.protocol.node_id`. When such a message has no session, the bus adds one with the same pipeline as `Session().serialize()`. To use the pipeline of the server, put a session without a pipeline in the context of the message: `{"session": {"session_id": client.session_id}}`.
+- `client.emit()` does not change the pipeline of a session that the message has. When the message has no session, the client adds one without a pipeline, and the pipeline of the server applies. `client.emit_mycroft()` does the same. `HiveMindHTTPClient` has only `emit()`.
+- `Session().serialize()` always contains a pipeline, also when the satellite configures none or an empty list. A program that puts it in the context of a message sends that pipeline, also when the `HELLO` has none.
+- The client also sends the messages on the bus that you give to `connect(bus=...)`, when their destination is `client.protocol.node_id`. When such a message has no session, the bus adds one that contains a pipeline. To use the pipeline of the server, put a session without a pipeline in the context of the message: `{"session": {"session_id": client.session_id}}`.
 
 ## Message types
 
