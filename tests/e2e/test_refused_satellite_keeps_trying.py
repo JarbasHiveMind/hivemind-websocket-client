@@ -207,10 +207,26 @@ def test_close_ends_the_wait_of_a_refused_satellite(master, satellite, server_st
     assert errors == [error]
 
 
-def test_a_command_ends_when_the_server_refuses_it(satellite):
-    identity = satellite("command").client.identity
-    with patch("hivemind_bus_client.scripts._node_identity", return_value=identity):
-        result = CliRunner().invoke(hmclient_cmds, [
-            "send-mycroft", "--msg", "speak", "--payload", "{}"])
-    assert isinstance(result.exception, ConnectionRefusedError)
-    assert "invalid api key" in str(result.exception)
+@pytest.mark.parametrize("command", [
+    ["terminal"], ["ping"], *([name, "--msg", "speak", "--payload", "{}"]
+                              for name in ("send-mycroft", "escalate", "propagate"))],
+    ids=lambda command: command[0])
+@pytest.mark.parametrize("refusal", ["invalid api key", "contradicts the pinned key"])
+def test_a_command_ends_when_the_server_refuses_it(master, satellite, command, refusal):
+    refused = satellite("command")
+    if refusal != "invalid api key":
+        master.register_satellite("command-key", password=PASSWORD, allowed_types=ALLOWED)
+        _pin_client(master, "command-key", OTHER_KEY)
+    results = []
+
+    def run():
+        results.append(CliRunner().invoke(hmclient_cmds, command, input="hello\n"))
+
+    with patch("hivemind_bus_client.scripts._node_identity",
+               return_value=refused.client.identity):
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        thread.join(30)
+    assert not thread.is_alive()
+    assert results[0].exit_code == 1
+    assert refusal in results[0].output

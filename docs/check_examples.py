@@ -295,10 +295,12 @@ def templates():
 
 TEMPLATES = templates()
 # reasons that hivemind-core sends, so they are not literals of this package
-SERVER_REASONS = {"invalid api key", "too many failed handshakes"}
+SERVER_REASONS = {"invalid api key", "too many failed handshakes",
+                  "client Noise static key contradicts the pinned key"}
 
 
 def quoted(line):
+    line = line.removeprefix("ERROR - ")  # the level of a log line
     line = re.sub(r"^(Error|ValueError|RuntimeError|ImportError|ConnectionRefusedError): ",
                   "", line)
     if line in SERVER_REASONS:
