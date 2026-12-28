@@ -62,7 +62,7 @@ The state stays when the connection returns, but it is in memory only: a restart
 
 To start a new conversation, set `client.session_id` to a new string. The client then does not send the state of the old conversation, and it stores the state of one conversation only.
 
-To change the site, set `client.site_id`. The conversation continues, and the next message has the new site. The client still compares `target_site_id` with the site of the last `connect()`.
+To change the site, set `client.site_id`. The conversation continues, and the next message has the new site. The client still compares `target_site_id` with the site of the last `connect()`. To change that site too, close the connection with `close()` (`disconnect()` on the HTTP client), then call `connect(site_id=...)`. The conversation continues.
 
 When you set a session yourself, the client does not add the stored state to it. It adds only a missing `session_id` or `site_id`. A program with more than one conversation, for example a chat bridge with one session for each chat room, must store the state of each one:
 
@@ -96,6 +96,8 @@ client.on(HiveMessageType.BUS, keep)
 ```
 
 With `AsyncHiveMessageBusClient`, make `say` an `async def` function and write `await client.emit(...)`. Do not change `keep`: a handler must be a normal function.
+
+Do not call `say` in an `on_mycroft` handler. `keep` can run after that handler, and `say` then sends the older state.
 
 Send back only these fields. The returned session also has the limits that the server set, for example `blacklisted_skills`. If you send them back, a limit stays after the operator removes it.
 

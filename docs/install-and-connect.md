@@ -185,7 +185,6 @@ The environment variables of the keepalive are `HIVEMIND_WEBSOCKET_CLIENT_PING_I
 - It does not start the QUERY timeout (`query_timeout`). After you send a `QUERY`, wait for the answer with `wait_for_response(..., timeout=...)`.
 - It ignores `HiveMessage.bin_type`. The sync client uses it when `binary_type` is `UNDEFINED`. With the async client, give `binary_type=` each time you send a `BINARY` message.
 - It does not split a long message into chunks, so a message of more than about 65 kB fails ([issue #463](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/463)).
-- It does not send back the session state that the server returned, such as `response_mode` and `intent_context` ([issue #435](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/435)).
 - On a closed connection, it waits up to 10 seconds for the connection. The sync client waits 0.05 seconds.
 
 ---
