@@ -1,18 +1,11 @@
 """E2E for an in-process satellite driven through ``InProcessHiveShim``.
 
-Every other e2e test in this suite connects a real
-:class:`HiveMessageBusClient` over a loopback WebSocket. None of them reaches
-``hivescope.node.InProcessHiveShim``, so none of them needs the ``hivescope``
-floor that ``pyproject.toml`` names.
-
-This test does. ``TopologyBuilder.add_satellite`` wires a satellite to a master
-in-process, and the handshake runs
-:class:`hivemind_bus_client.protocol.HiveMindSlaveProtocol` against the shim
-instead of against a client. That path reads ``self.hm.key`` for the Noise PSK
-cache scope (``protocol.py``, ``cache_scope=self.hm.key`` and
+``TopologyBuilder.add_satellite`` wires a satellite to a master in-process, and
+the handshake runs :class:`hivemind_bus_client.protocol.HiveMindSlaveProtocol`
+against the shim instead of against a client. That path reads ``self.hm.key``
+for the Noise PSK cache scope (``protocol.py``, ``cache_scope=self.hm.key`` and
 ``forget_cached_psk``). ``InProcessHiveShim.key`` first exists in hivescope
-0.8.6a1, so this test raises ``AttributeError`` on 0.8.5a2 and passes from
-0.8.6a1 up. That is the floor the ``e2e`` extra states.
+0.8.6a1, so these tests need hivescope 0.8.6a1 or later.
 """
 
 import pytest

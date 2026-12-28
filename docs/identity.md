@@ -3,7 +3,7 @@
 covers: where a node keeps its credentials and keys, NodeIdentity(app_name=...), the shared file, --app and --shared, and the refusal to create the shared file
 source: hivemind_bus_client/identity.py:NodeIdentity, hivemind_bus_client/scripts.py:_node_identity
 generated: no
-verify: python -c "from hivemind_bus_client.identity import NodeIdentity as N; import inspect; p=inspect.signature(N).parameters; assert list(p)==['identity_file','app_name','shared_fallback'] and p['shared_fallback'].default is True" && grep -qF 'refusing to {verb} the shared' hivemind_bus_client/identity.py && hivemind-client --help | grep -q -- '--shared'
+verify: python3 docs/check_examples.py
 see: cli.md
 -->
 
@@ -16,15 +16,10 @@ Give each application its own name. The identity then lives in `~/.config/hivemi
 ```bash
 hivemind-client --app docs-sat set-identity --key docs-key-0123 \
     --password "correct-horse-battery-staple-docs" \
-    --host 127.0.0.1 --port 15678 --siteid kitchen
+    --host 192.168.1.10 --port 5678 --siteid kitchen
 ```
 
-```text
-PUBKEY: -----BEGIN PUBLIC KEY-----
-...
------END PUBLIC KEY-----
-identity saved: /home/user/hm-demo/config/hivemind/docs-sat/_identity.json
-```
+The first run makes an RSA key pair and prints the public key. Each run prints `identity saved:` with the path of the file.
 
 The application reads the same file in Python:
 
@@ -43,7 +38,7 @@ client = HiveMessageBusClient(identity=NodeIdentity(app_name="docs-sat"))
    ValueError: app_name must be letters, digits, '.', '_' or '-', start with a letter or digit, and be at most 64 characters: 'bad/name'
    ```
 
-2. Write the identity with `hivemind-client --app <name> set-identity`. Put `--app` before the subcommand, because it is an option of the command group. The first `set-identity` makes an RSA key pair and prints the public key.
+2. Write the identity with `hivemind-client --app <name> set-identity`. Put `--app` before the subcommand, because it is an option of the command group.
 
 3. Pass `NodeIdentity(app_name="<name>")` to the client.
 
@@ -54,21 +49,21 @@ client = HiveMessageBusClient(identity=NodeIdentity(app_name="docs-sat"))
 After a first connection, the folder of `docs-sat` holds these files:
 
 ```text
-config/hivemind/docs-sat/
-├── _identity.json             credentials, public key, pinned server keys
-├── HiveMindComs.pem           RSA private key, made by set-identity or reset-pgp
-├── unnamed-node_noise.key     Noise static X25519 private key
+~/.config/hivemind/docs-sat/
+├── _identity.json                 credentials, public key, pinned server keys
+├── HiveMindComs.pem               RSA private key, made by set-identity or reset-pgp
+├── unnamed-node_noise.key         Noise static X25519 private key
 └── unnamed-node_noise_psks.json   Noise PSK cache of the stored password, see security.md
 ```
 
-The Noise key file is named after `name` in the identity. With no `name`, the name is `unnamed-node`. The key paths in `_identity.json` are relative to the identity file, so you can move the folder to another home directory.
+The Noise key file is named after `name` in the identity. With no `name`, the name is `unnamed-node`. `XDG_CONFIG_HOME` moves the base folder.
 
 `_identity.json` holds these keys:
 
 | Key | Set by | Use |
 | :--- | :--- | :--- |
 | `access_key` | `set-identity --key` | Identifies the client to the server |
-| `password` | `set-identity --password` | Input of the Noise PSK, never sent |
+| `password` | `set-identity --password` | Input of the Noise PSK |
 | `default_master` | `set-identity --host` | Server URL, `ws://` is added when the scheme is missing |
 | `default_port` | `set-identity --port` | Server port, 5678 when not given |
 | `site_id` | `set-identity --siteid` | Site of the node in `message.context` |
@@ -76,9 +71,9 @@ The Noise key file is named after `name` in the identity. With no `name`, the na
 | `name` | your code | Node label, and the stem of the Noise key file name |
 | `noise_key` | your code | Path of the Noise static key, when not the default |
 | `pinned_noise_keys` | first handshake | Server Noise keys, see [Security](security.md#server-key-pinning) |
-| `trusted_keys` | `add_trusted_key()` | Peers whose PROPAGATE and INTERCOM messages reach the bus |
+| `trusted_keys` | `add_trusted_key()` | Peers whose INTERCOM messages reach the bus |
 
-The client reads the credentials from the identity only as a fallback. It never writes credentials back to the identity, and it keeps the Noise PSK of a passed password in memory only.
+The client reads the credentials from the identity only as a fallback. It never writes the credentials that you pass back to the identity, and it keeps the Noise PSK of a passed password in memory only.
 
 ## The shared file
 
@@ -92,64 +87,41 @@ The shared file is `~/.config/hivemind/_identity.json`. HIVEMIND-CRYPTO-1 §2 sa
 | `NodeIdentity(app_name="x", shared_fallback=False)` | any | any | Always uses the own file. |
 | `NodeIdentity()` | not applicable | yes | Reads the shared file and logs a warning. |
 | `NodeIdentity()` | not applicable | no | Refuses to create the shared file. |
-| `NodeIdentity(identity_file=path)` | not applicable | not applicable | Uses `path`. Do not pass `app_name` too. |
 
-The fallback warning names the fix:
+`identity_file=` takes a storage object such as `JsonConfigXDG`, not a path string ([issue #443](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/443)). Do not pass `app_name` with it, because that raises `ValueError`.
 
-```text
-WARNING - 'kitchen-sat' has no identity file at /home/user/hm-demo/config/hivemind/kitchen-sat/_identity.json and reads the shared /home/user/hm-demo/config/hivemind/_identity.json. HIVEMIND-CRYPTO-1 §2 wants one identity per application: run 'hivemind-client --app kitchen-sat set-identity ...' to give it one
-```
+The first `save()` of an application that reads the shared file gives it its own file and leaves the shared file as it is. The new file has the shared values and the changes of the application, and it names the same Noise key file, because hivemind-core accepts one Noise key for each access key. With another access key, the application gets another Noise key. `create_keys()` writes the RSA key to the folder of the application and changes the identity in memory, so call `save()` after it. A server key that the client pins goes to the shared file until the application has its own file.
 
-The first `save()` or `create_keys()` of such an application gives it its own file and leaves the shared file as it is. The new file has the shared values and the changes of the application, and it names the same Noise key file, because hivemind-core accepts one Noise key for each access key. With another access key, the application gets another Noise key. A server key that the client pins goes to the shared file until the application has its own file.
+After that save, `hivemind-client --shared set-identity` does not change the values of the application. Change its values with `hivemind-client --app <name> set-identity`.
 
-After that save, `hivemind-client --shared set-identity` no longer reaches the application. Change its values with `hivemind-client --app <name> set-identity`. The log gives this command and the path of the new file.
-
-A client built without `identity=` uses `NodeIdentity()` and logs that it uses the shared file.
+A client built without `identity=` uses the shared file and logs a warning.
 
 ### Provision the shared file
 
-`--shared` makes the CLI write the shared file, and create it when it does not exist. Use it when one identity for all applications is what you want. hivemind-core before 5.3.16a1 needs this file. From 5.3.16a1, hivemind-core uses `NodeIdentity(app_name="hivemind-core")` and makes its own key:
+`--shared` makes the CLI write the shared file, and create it when it does not exist. Use it when one identity for all applications is what you want. hivemind-core before 5.3.16a1 reads this file. From 5.3.16a1, hivemind-core uses `NodeIdentity(app_name="hivemind-core")` and makes its own key.
 
 ```bash
 hivemind-client --shared set-identity --siteid server
 ```
 
-```text
-identity saved: /home/user/hm-demo/config/hivemind/_identity.json
-```
-
-`--shared` is in `hivemind-bus-client` 1.3.0a1 and later. Like `--app`, it goes before the subcommand. After the subcommand, click refuses it:
-
-```text
-Error: No such option '--shared'. Did you mean '--siteid'?
-```
+`--shared` is in `hivemind-bus-client` 1.3.0a1 and later. Like `--app`, it goes before the subcommand.
 
 ### The command line without `--app`
 
-When there is no `--app`, no `--shared` and no shared file, each `hivemind-client` command that connects uses `NodeIdentity(app_name="hivemind-client")`, so a first command with `--key`, `--password` and `--host` works on a new machine. When a shared file exists, the command reads that file.
+When there is no `--app`, no `--shared` and no shared file, each `hivemind-client` command that connects uses `NodeIdentity(app_name="hivemind-client")`. So a first command with `--key`, `--password` and `--host` works on a new machine. When a shared file exists, the command reads that file.
 
 ## The refusal
 
-With no `app_name` and no shared file, `save()`, `create_keys()` and `connect()` raise `ValueError` before they write anything. The error is `SharedIdentityRefused`, a subclass of `ValueError`. A bare `hivemind-client set-identity` on a box with no shared file prints it and stops with exit code 1:
-
-```text
-Error: refusing to write a private key beside the shared /home/user/hm-demo/config/hivemind/_identity.json: HIVEMIND-CRYPTO-1 §2 forbids an identity location shared by every application of this user. Give this application a name, NodeIdentity(app_name="<your-app>") or 'hivemind-client --app <your-app> set-identity ...', or provision the shared file deliberately with 'hivemind-client --shared set-identity ...'
-```
-
-`save()` gives the same message with `refusing to create`. To fix it, do one of these:
+With no `app_name` and no shared file, `save()`, `create_keys()` and `connect()` raise `ValueError` before they write anything. The error is `SharedIdentityRefused`, a subclass of `ValueError`. Its message starts with `refusing to create`, `refusing to write a private key beside` or `refusing to pin a server key in`, and names the shared file. To fix it, do one of these:
 
 - Give the application a name: `NodeIdentity(app_name="<your-app>")`, and `hivemind-client --app <your-app> set-identity ...`.
 - Make the shared file on purpose: `hivemind-client --shared set-identity ...`.
 
 ## A damaged identity file
 
-An identity file that exists but does not parse stops the node. The library does not make a new identity, because a new identity has a new Noise key, and each server that pinned the old key then refuses the node:
+An identity file that exists but does not parse stops the node. The library does not make a new identity in its place. A new identity has no credentials and no pinned server keys. It can also have another Noise key, and each server that pinned the old key then refuses the node. The error is `IdentityFileCorrupted`, and its message ends with `restore it from a backup or delete it to start over as a new node.`
 
-```text
-hivemind_bus_client.exceptions.IdentityFileCorrupted: identity file /home/user/hm-demo/config/hivemind/docs-sat/_identity.json exists but could not be parsed. Refusing to mint a new identity — restore it from a backup or delete it to start over as a new node.
-```
-
-Restore the file from a backup. If you delete it, the node starts as a new node with a new Noise key. The server pinned the old key, so run `hivemind-core reset-noise-pin` on the server to make it forget that pin.
+Restore the file from a backup. If you delete it, the node loses its credentials, its pinned server keys and its trusted keys. The Noise key is in a separate file. The node uses that file again when the deleted identity had no `name` and no `noise_key`. When the identity had one of these values, set it again in the new file. If the node gets another Noise key, run `hivemind-core reset-noise-pin` on the server, because the server pinned the old key.
 
 ---
 [← Install and connect](install-and-connect.md) · [Home](index.md) · [CLI reference →](cli.md)
