@@ -120,6 +120,7 @@ class TestBoundedHandshake:
         client = _client()
         client.handshake_event = threading.Event()  # never set
         client.protocol = MagicMock(deriving_key=False)
+        client.close_connection = MagicMock()
         with pytest.raises(ConnectionRefusedError):
             client.wait_for_handshake(timeout=0, max_retries=3)
         assert client.protocol.start_handshake.call_count == 3

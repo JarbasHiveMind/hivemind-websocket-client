@@ -37,7 +37,7 @@ def _protocol():
     proto.mpubkey = ""
     proto.noise_handshake = None
     proto._noise_established = False
-    proto._server_handshake_payload = None
+    proto._server_handshake_payload = {"password": True, "max_protocol_version": 2}
     proto._emit = MagicMock()
     proto.handshake = MagicMock(pubkey="CLIENTPUB", secret=None)
     proto.pswd_handshake = _handshake(RIGHT)
