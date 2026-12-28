@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.27a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.27a1) (2026-12-28)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.26a3...1.3.27a1)
+
+**Closed issues:**
+
+- HTTP client: a second connect\(\) can lose the offer of the server and gets no handshake [\#394](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/394)
+
+**Merged pull requests:**
+
+- fix: keep a poll of the old session out of a new HTTP connection [\#415](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/415) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.3.26a3](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.3.26a3) (2026-12-26)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.3.26a2...1.3.26a3)
@@ -367,17 +379,9 @@
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.12a1...1.2.13a1)
 
-**Merged pull requests:**
-
-- fix: raise the bitstring floor to 4.1.2 [\#314](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/314) ([JarbasAl](https://github.com/JarbasAl))
-
 ## [1.2.12a1](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.12a1) (2026-10-20)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-websocket-client/compare/1.2.11a2...1.2.12a1)
-
-**Merged pull requests:**
-
-- fix: echo the hub's session back so get\_response follow-ups work [\#312](https://github.com/JarbasHiveMind/hivemind-websocket-client/pull/312) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
 
 ## [1.2.11a2](https://github.com/JarbasHiveMind/hivemind-websocket-client/tree/1.2.11a2) (2026-10-20)
 
