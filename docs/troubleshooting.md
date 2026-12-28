@@ -28,7 +28,7 @@ Check the access key and password with 'hivemind-client set-identity', and confi
 2. Find the error line in the sections below.
 3. Apply the fix, then run `test-identity` again.
 
-An application with no file `~/.config/hivemind/<name>/_identity.json` reads the shared identity file `~/.config/hivemind/_identity.json`, if that file exists. Only in that case, write `--shared` in place of `--app <name>` in the `set-identity` commands that correct a key or a password. For such an application, `set-identity --password` with `--app <name>` makes a file that has no access key and no host, and the application cannot connect.
+An application with no file `~/.config/hivemind/<name>/_identity.json` reads the shared identity file `~/.config/hivemind/_identity.json`, if that file exists. Only in that case, write `--shared` in place of `--app <name>` in the `set-identity` commands that correct a key or a password. The correction then applies to each application that reads the shared file.
 
 If the application passes the value that you correct, the access key or the password, to the client itself, change it there and do not run `set-identity` for that value.
 

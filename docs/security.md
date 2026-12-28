@@ -46,9 +46,12 @@ When the password is correct and hivemind-core has a new key, `forget-server` re
    1. Make a long random password, for example with `python3 -c "import secrets; print(secrets.token_hex(16))"`. `add-client` refuses a weak password.
    2. On the client, stop every application that uses the identity.
    3. On the server, run `hivemind-core export-clients`. Write down the ID, the name, the administrator status and the full access key of the client. `list-clients` shortens the key in a terminal of 80 columns.
-   4. Write down the permissions, the metadata and the `blacklist-*` settings of the client, because step 6 removes them. `export-clients` does not show them, but the client database contains them. On a new installation, `sqlite3 -line ~/.local/share/hivemind-core/clients.db "select * from clients where api_key='<access key>'"` shows them. A server that was upgraded from 4.0.0 can use the text file `clients.json` in the same folder.
+   4. Write down the permissions, the metadata and the `blacklist-*` settings of the client, because step 6 removes them. `export-clients` does not show them, but the client database in the folder `~/.local/share/hivemind-core/` contains them. If that folder has `clients.json` and no `clients.db`, read that text file. Else run `sqlite3 -readonly -line ~/.local/share/hivemind-core/clients.db "select * from clients where api_key='<access key>'"`. In both files:
+      - `allowed_types` has the message types.
+      - `can_broadcast`, `can_escalate` or `can_propagate` with the value `0` or `false` means `blacklist-broadcast`, `blacklist-escalate` or `blacklist-propagate`.
+      - The blocked skills and intents can be in `metadata`, also when `skill_blacklist` and `intent_blacklist` are empty.
    5. Stop hivemind-core.
-   6. Run `hivemind-core delete-client <ID>`.
+   6. Run `hivemind-core delete-client <ID>`. If it asks for a confirmation, answer `y`.
    7. Run `hivemind-core add-client` with the same `--name` and `--access-key`, and the new `--password`. In the same command, add `--admin true` and `--metadata '<json>'` if the client had them. On hivemind-core 5.2.4a2 and later, also add `--allow <type>` for each message type.
    8. On a version before 5.2.4a2, run `hivemind-core allow-msg <type> <access key>` for each message type.
    9. Repeat the `blacklist-*` commands of this client, because `add-client` does not restore blocked rights. Give these commands the access key in place of the ID, because the client has a different ID.
