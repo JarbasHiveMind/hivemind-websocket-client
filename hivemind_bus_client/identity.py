@@ -43,14 +43,15 @@ class NodeIdentity:
     #: True from the move to an own file until its first save
     _announce_own_file = False
 
-    def __init__(self, identity_file: Optional[str] = None,
+    def __init__(self, identity_file: str | JsonStorage | None = None,
                  app_name: Optional[str] = None,
                  shared_fallback: bool = True):
         """
         Initialize the NodeIdentity instance with an optional identity file.
 
         Args:
-            identity_file (Optional[str]): Path to a custom identity file (default: None, uses default configuration).
+            identity_file: Path to a custom identity file or an existing
+                JsonStorage instance. None uses the default configuration.
             app_name (Optional[str]): Name of the application that owns this
                 identity. The identity is kept in
                 ``~/.config/hivemind/<app_name>/_identity.json``, so two
@@ -125,6 +126,8 @@ class NodeIdentity:
                         f"Pass app_name=\"<your-app>\", or provision the "
                         f"shared file deliberately with "
                         f"'hivemind-client --shared set-identity ...'")
+        elif isinstance(identity_file, str):
+            identity_file = JsonStorage(os.path.expanduser(identity_file))
         self.IDENTITY_FILE = identity_file
         self._assert_identity_readable()
         self._note_shared_values()
