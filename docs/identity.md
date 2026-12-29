@@ -88,7 +88,7 @@ The shared file is `~/.config/hivemind/_identity.json`. HIVEMIND-CRYPTO-1 §2 sa
 | `NodeIdentity()` | not applicable | yes | Reads the shared file and logs a warning. |
 | `NodeIdentity()` | not applicable | no | Refuses to create the shared file. |
 
-`identity_file=` takes a storage object such as `JsonConfigXDG`, not a path string ([issue #443](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/443)). Do not pass `app_name` with it, because that raises `ValueError`.
+`identity_file=` accepts a path string such as `"~/satellite/node.json"` or a storage object such as `JsonConfigXDG`. A path opens a `JsonStorage` at that location. Passing both `identity_file` and `app_name` raises `ValueError`.
 
 The first `save()` of an application that reads the shared file gives it its own file and leaves the shared file as it is. The new file has the shared values and the changes of the application, and it names the same Noise key file, because hivemind-core accepts one Noise key for each access key. With another access key, the application gets another Noise key. `create_keys()` writes the RSA key to the folder of the application and changes the identity in memory, so call `save()` after it. A server key that the client pins goes to the shared file until the application has its own file.
 
