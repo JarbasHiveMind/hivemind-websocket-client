@@ -56,10 +56,15 @@ WORKER_JOIN_TIMEOUT = 5  # seconds to wait for the reconnect worker to stop in c
 # upgrade) before it is abandoned and the reconnect loop tries again
 WEBSOCKET_CONNECT_TIMEOUT = 30.0
 _WORKER_RUNNING = "HiveMind websocket reconnect worker is already running"
+_CLOSED_IN_HANDSHAKE = "the client was closed during the handshake"
 #: Seconds until a refused client tries again, before the jitter that only adds
 #: to it. hivemind-core blocks an access key after 5 failed handshakes in 60
 #: seconds, so a refused client must not make several attempts in that time.
 REFUSED_RETRY_INTERVAL = 60.0
+#: Seconds after the last ``XXpsk2`` message in which a 1008 can still be the
+#: refusal of the Noise key of this client. The server checks that key as soon
+#: as it reads the message, so the time is for a slow network or server.
+CLIENT_KEY_CHECK_TIME = 10.0
 
 #: What repairs each refusal of hivemind-core, for the log only
 _REFUSAL_REPAIRS = {
@@ -383,16 +388,21 @@ class HiveMessageBusClient(OVOSBusClient):
 
     def connect(self, bus=FakeBus(), protocol=None, site_id=None,
                 handshake_max_retries=None):
-        from hivemind_bus_client.protocol import HiveMindSlaveProtocol
-
-        # Fail closed before the handshake: the first Noise contact must pin
-        # the server key, and an identity that refuses to persist cannot.
-        self.identity._refuse_if_it_would_create_the_shared_file("pin a server key in")
         with self._worker_lock:
             if self._worker_token is not None:
                 # run_in_thread() below refuses this too, but only after the
                 # new protocol took the place of the one in use
                 raise RuntimeError(_WORKER_RUNNING)
+            # Forget an earlier close() here and not when the worker starts:
+            # the keys below can take seconds, and a close() in that time
+            # must end this connect().
+            self._stop_event.clear()
+
+        from hivemind_bus_client.protocol import HiveMindSlaveProtocol
+
+        # Fail closed before the handshake: the first Noise contact must pin
+        # the server key, and an identity that refuses to persist cannot.
+        self.identity._refuse_if_it_would_create_the_shared_file("pin a server key in")
         # The site this connection reports is the client's, not the identity's
         # — writing it back would rewrite the node's own site, and reading it
         # back would silently ignore `client.site_id = ...` set before connect.
@@ -418,7 +428,11 @@ class HiveMessageBusClient(OVOSBusClient):
         if previous is not None and previous is not self.protocol:
             previous.unbind()
         self.protocol.bind(bus)
-        self.run_in_thread()
+        if self.stopping:
+            # close() can run before bind() put the handlers on the bus
+            self.protocol.release_bus()
+            raise RuntimeError(_CLOSED_IN_HANDSHAKE)
+        self.run_in_thread(keep_close=True)
         # None retries forever (legacy behaviour); pass a bound so a failed
         # handshake (e.g. wrong password on protocol v3) fails fast instead
         # of blocking connect() indefinitely
@@ -600,12 +614,14 @@ class HiveMessageBusClient(OVOSBusClient):
 
         In ``XXpsk2`` the client sends the last message, and the server checks
         the key of the client after that. hivemind-core sends no confirmation,
-        so until its first frame a close can still be the refusal of that key.
+        so a close can still be the refusal of that key until the first frame
+        of the server, or until the server had the time to check the key.
         """
         if not self.handshake_event.is_set():
             return False
         transport = getattr(self, "noise_transport", None)
-        return transport is None or bool(transport.peer_confirmed)
+        return (transport is None or bool(transport.peer_confirmed)
+                or time.monotonic() - transport.started > CLIENT_KEY_CHECK_TIME)
 
     def _server_refused(self, reason: str) -> None:
         if self._auth_rejected:
@@ -776,7 +792,7 @@ class HiveMessageBusClient(OVOSBusClient):
                     wrong_password
                     or f"HiveMind refused this identity: {refused}")
             if closed:
-                raise RuntimeError("the client was closed during the handshake")
+                raise RuntimeError(_CLOSED_IN_HANDSHAKE)
             if self.protocol is not None and self.protocol.deriving_key:
                 continue  # a slow device is not a server without an answer
             if max_retries is not None and attempts >= max_retries:
@@ -811,9 +827,13 @@ class HiveMessageBusClient(OVOSBusClient):
         return WebSocketApp(url, on_open=self.on_open, on_close=self.on_close,
                             on_error=self.on_error, on_message=self.on_message)
 
-    def run_in_thread(self) -> Thread:
-        """Launch the reconnect lifecycle in a daemon thread."""
-        token = self._reserve_worker()
+    def run_in_thread(self, keep_close: bool = False) -> Thread:
+        """Launch the reconnect lifecycle in a daemon thread.
+
+        A :meth:`close` before this call has no effect. With ``keep_close``
+        it stops the new thread before it connects.
+        """
+        token = self._reserve_worker(keep_close)
         try:
             thread = Thread(
                 target=self._run_worker, args=(token,), daemon=True
@@ -855,14 +875,14 @@ class HiveMessageBusClient(OVOSBusClient):
             existing.join()
             return
 
-    def _reserve_worker(self) -> object:
+    def _reserve_worker(self, keep_close: bool = False) -> object:
         """Claim exclusive ownership of the reconnect lifecycle, or raise."""
-        token = self._try_reserve_worker()
+        token = self._try_reserve_worker(keep_close)
         if token is None:
             raise RuntimeError(_WORKER_RUNNING)
         return token
 
-    def _try_reserve_worker(self) -> Optional[object]:
+    def _try_reserve_worker(self, keep_close: bool = False) -> Optional[object]:
         """Claim exclusive ownership of the reconnect lifecycle, or return None."""
         with self._worker_lock:
             if self._worker_token is not None:
@@ -870,7 +890,8 @@ class HiveMessageBusClient(OVOSBusClient):
             token = object()
             self._worker_token = token
             self._worker_thread = None
-            self._stop_event.clear()
+            if not keep_close:
+                self._stop_event.clear()
             return token
 
     def _get_worker_thread(self) -> Optional[Thread]:

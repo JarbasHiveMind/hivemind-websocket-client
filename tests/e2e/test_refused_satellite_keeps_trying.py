@@ -210,15 +210,14 @@ def test_close_ends_the_wait_of_a_refused_satellite(master, satellite, server_st
     assert errors == [error]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#404")
-@pytest.mark.parametrize("closes", ["before the bind", "after the bind"])
+@pytest.mark.parametrize("closes", ["before the bind", "after the bind", "before the worker"])
 def test_a_close_before_the_worker_exists_ends_connect(master, satellite, monkeypatch, closes):
     """``connect()`` prepares its keys for up to seconds before it opens a socket."""
     early = satellite("early")
     bus = FakeBus()
     unused = set(bus.ee.event_names())
     bind = HiveMindSlaveProtocol.bind
+    run_in_thread = HiveMessageBusClient.run_in_thread
 
     def close():
         closer = threading.Thread(target=early.client.close)
@@ -232,7 +231,13 @@ def test_a_close_before_the_worker_exists_ends_connect(master, satellite, monkey
         if closes == "after the bind":
             close()
 
+    def start_while_another_thread_closes(*args, **kwargs):
+        if closes == "before the worker":
+            close()
+        return run_in_thread(*args, **kwargs)
+
     monkeypatch.setattr(HiveMindSlaveProtocol, "bind", bind_while_another_thread_closes)
+    monkeypatch.setattr(HiveMessageBusClient, "run_in_thread", start_while_another_thread_closes)
     errors = []
 
     def connect():
@@ -243,7 +248,7 @@ def test_a_close_before_the_worker_exists_ends_connect(master, satellite, monkey
 
     thread = threading.Thread(target=connect, daemon=True)
     thread.start()
-    thread.join(10)
+    thread.join(30)  # the RSA key takes seconds, and connect() waits 5
     assert not thread.is_alive()
     assert errors == ["RuntimeError: the client was closed during the handshake"]
     assert early.client.stopping
@@ -252,13 +257,12 @@ def test_a_close_before_the_worker_exists_ends_connect(master, satellite, monkey
 
     # the next connect() is not closed
     monkeypatch.setattr(HiveMindSlaveProtocol, "bind", bind)
+    monkeypatch.setattr(HiveMessageBusClient, "run_in_thread", run_in_thread)
     master.register_satellite("early-key", password=PASSWORD)
     early.start()
     assert _wait_for(lambda: early.connected)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#413")
 def test_a_protocol_error_of_a_quiet_first_session_is_not_a_refusal(
         master, satellite, monkeypatch):
     """hivemind-core sends no frame by itself after ``XXpsk2``."""

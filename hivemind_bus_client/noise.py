@@ -26,6 +26,7 @@ import os
 import stat
 import tempfile
 import threading
+import time
 from binascii import hexlify
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
@@ -191,6 +192,7 @@ class NoiseTransport:
         # False until the peer proves that it accepted the static key of this
         # side: with a frame, or with its last handshake message
         self.peer_confirmed: bool = False
+        self.started: float = time.monotonic()
 
     def encrypt_frame(self, payload: Union[str, bytes]) -> bytes:
         """Encrypt one outgoing message as a single Noise transport message.

@@ -28,6 +28,7 @@ cannot tell the two apart retries a rejected key forever". The three
 Moving the non-identity cases to their own close code is the other fix, and
 it is a wire change, so it is not taken here.
 """
+import time
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -83,7 +84,8 @@ class TestTheSyncClientOnClose(unittest.TestCase):
             with self.subTest(confirmed=confirmed):
                 client = _sync_client()
                 client.handshake_event.set()
-                client.noise_transport = MagicMock(peer_confirmed=confirmed)
+                client.noise_transport = MagicMock(
+                    peer_confirmed=confirmed, started=time.monotonic())
                 client.on_close(client.client, 1008, reason)
                 self.assertEqual(client._auth_rejected,
                                  None if confirmed else reason)
