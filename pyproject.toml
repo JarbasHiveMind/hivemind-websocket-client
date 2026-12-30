@@ -53,6 +53,9 @@ e2e = [
     "hivemind-core>=5.1.0a2,<6.0.0",
     # tests/e2e/test_pins_of_two_clients.py runs its HTTP listener
     "hivemind-http-protocol>=0.0.21a1",
+    # HiveMindWebsocketProtocol.stop, used by
+    # tests/e2e/test_refused_satellite_keeps_trying.py
+    "hivemind-websocket-protocol>=1.0.14a1",
 ]
 benchmark = [
     "websockets>=10.0",

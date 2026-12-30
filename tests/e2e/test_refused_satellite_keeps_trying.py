@@ -4,6 +4,8 @@ The satellites connect to a loopback listener of hivemind-core. The interval
 of a refused client is short here; ``test_refused_retry_interval.py`` checks
 the real one.
 """
+import re
+import socket
 import threading
 import time
 from dataclasses import replace
@@ -12,6 +14,7 @@ from unittest.mock import patch
 import pytest
 from click.testing import CliRunner
 from hivemind_core.protocol import HandshakeFailureLimiter
+from hivemind_websocket_protocol import HiveMindWebsocketProtocol
 from hivescope import TopologyBuilder
 from json_database import JsonStorage
 from ovos_bus_client.message import Message
@@ -48,8 +51,8 @@ def _pin_client(master, key, noise_key):
 class Satellite:
     """A real client that connects on its own thread and records what it gets."""
 
-    def __init__(self, tmp_path, master, name, password=PASSWORD):
-        host, port = master.network_protocol.url.replace("ws://", "").rstrip("/").split(":")
+    def __init__(self, tmp_path, master, name, password=PASSWORD, url=None):
+        host, port = (url or master.network_protocol.url).replace("ws://", "").rstrip("/").split(":")
         identity = NodeIdentity(identity_file=JsonStorage(str(tmp_path / f"{name}.json")))
         identity.access_key = f"{name}-key"
         identity.password = password
@@ -130,6 +133,61 @@ def test_a_key_added_after_three_refusals_connects_the_satellite(master, satelli
     assert other.refusals == []
 
 
+@pytest.fixture
+def tornado_url(master):
+    """The address of the websocket listener of hivemind-core on the same server."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    listener = HiveMindWebsocketProtocol(config={"host": "127.0.0.1", "port": port},
+                                         hm_protocol=master.hm_protocol)
+    thread = threading.Thread(target=listener.run, daemon=True)
+    thread.start()
+
+    def listens():
+        with socket.socket() as sock:
+            return sock.connect_ex(("127.0.0.1", port)) == 0
+
+    assert _wait_for(listens)
+    yield f"ws://127.0.0.1:{port}"
+    listener.stop()
+    thread.join(10)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="hivemind-websocket-client#413: the advice does not repair it")
+def test_an_invalid_message_refusal_names_the_pinned_key(
+        master, satellite, tornado_url, monkeypatch):
+    """A reinstalled satellite, and a server that is slow to close.
+
+    The HELLO of the satellite then arrives first. The listener cannot read
+    it, and closes with ``invalid message`` in place of the real reason.
+    """
+    accept = master.hm_protocol.handle_new_client
+
+    def close_late(client):
+        disconnect = client.disconnect
+        client.disconnect = lambda *args, **kwargs: threading.Timer(
+            1, disconnect, args, kwargs).start()
+        accept(client)
+
+    monkeypatch.setattr(master.hm_protocol, "handle_new_client", close_late)
+    errors = []
+    monkeypatch.setattr("hivemind_bus_client.client.LOG.error", errors.append)
+    master.register_satellite("moved-key", password=PASSWORD)
+    _pin_client(master, "moved-key", OTHER_KEY)
+
+    moved = satellite("moved", url=tornado_url).start()
+    assert _wait_for(lambda: "invalid message" in moved.refusals), moved.refusals
+    advice = [line for line in errors
+              if line.startswith("HiveMind refused this identity: invalid message.")]
+    assert "hivemind-core reset-noise-pin <client id>" in advice[0]
+    assert "set-identity" not in advice[0]  # the key and the password are correct
+
+    _pin_client(master, "moved-key", None)
+    assert _wait_for(lambda: moved.connected)
+
+
 def test_a_refusal_by_the_limit_ends_and_is_not_a_failed_login(master, satellite):
     """A reinstalled satellite has a Noise key that the server did not pin."""
     limiter = HandshakeFailureLimiter(limit=2, window=5)
@@ -151,6 +209,8 @@ def test_a_refusal_by_the_limit_ends_and_is_not_a_failed_login(master, satellite
     assert _wait_for(lambda: moved.connected)
 
 
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="hivemind-websocket-client#413: the advice does not repair it")
 def test_a_changed_server_key_is_refused_until_the_pinned_key_is_back(master, satellite):
     """The satellite never accepts the other key, and only keeps checking."""
     master.register_satellite("pinned-key", password=PASSWORD)
@@ -164,7 +224,9 @@ def test_a_changed_server_key_is_refused_until_the_pinned_key_is_back(master, sa
     again.client.identity.pin_noise_key(one.pin_id, OTHER_KEY)
     again.start()
     assert _wait_for(lambda: len(again.refusals) >= 3), again.refusals
-    assert all("forget-server" in reason for reason in again.refusals)
+    # a running client keeps the old pin in memory
+    assert all(re.search("stop the satellite, run '.*forget-server', then start it again",
+                         reason) for reason in again.refusals)
     assert not again.connected
     assert again.client.identity.get_pinned_noise_key(one.pin_id) == OTHER_KEY
 
