@@ -154,8 +154,6 @@ def tornado_url(master):
     thread.join(10)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#413: the advice does not repair it")
 def test_an_invalid_message_refusal_names_the_pinned_key(
         master, satellite, tornado_url, monkeypatch):
     """A reinstalled satellite, and a server that is slow to close.
@@ -209,8 +207,6 @@ def test_a_refusal_by_the_limit_ends_and_is_not_a_failed_login(master, satellite
     assert _wait_for(lambda: moved.connected)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#413: the advice does not repair it")
 def test_a_changed_server_key_is_refused_until_the_pinned_key_is_back(master, satellite):
     """The satellite never accepts the other key, and only keeps checking."""
     master.register_satellite("pinned-key", password=PASSWORD)

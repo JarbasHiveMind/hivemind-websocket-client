@@ -950,16 +950,17 @@ class HiveMindSlaveProtocol:
                 f"server Noise static key CHANGED for {pin_id} — refusing "
                 "to connect. If you did not reinstall or replace the "
                 "master, another machine may be answering at this address. "
-                f"If you did, the pinned key is stale: run '{repair}' to "
-                "drop it and reconnect to trust the new key.")
+                "If you did, the pinned key is stale: stop the satellite, run "
+                f"'{repair}' to drop it, then start it again to trust the "
+                "new key.")
             # Latch the reason before the abort closes the socket, so a
             # waiter that wakes to a dead connection finds the refusal and
             # not a bare send failure.
             self._latch_refusal(
                 f"the server Noise static key for {pin_id} does not match "
                 "the pinned key. Another machine may be answering at this "
-                f"address. Run '{repair}' only if the master was reinstalled "
-                "or replaced")
+                "address. Only if the master was reinstalled or replaced, "
+                f"stop the satellite, run '{repair}', then start it again")
             self._abort_noise("pinned key mismatch")
             return
         if not endpoint_pin and transport.remote_static_key:

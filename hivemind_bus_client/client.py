@@ -80,6 +80,12 @@ _REFUSAL_REPAIRS = {
         "If this client was reinstalled or moved, run 'hivemind-core "
         "reset-noise-pin <client id>' on the server. If not, another device "
         "uses its access key",
+    # a listener that closes late reads the next frame of a refused client first
+    "invalid message":
+        "The server can have another Noise key pinned for this client. If this "
+        "client was reinstalled or moved, run 'hivemind-core reset-noise-pin "
+        "<client id>' on the server. If not, look for the reason in the log "
+        "of the server",
     "too many failed handshakes":
         "Check the password. The server accepts attempts again after a time, "
         "60 seconds by default",
