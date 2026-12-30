@@ -11,12 +11,11 @@ license = {text = "Apache-2.0"}
 authors = [
     {name = "JarbasAi", email = "jarbasai@mailfence.com"},
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -53,6 +52,9 @@ e2e = [
     "hivemind-core>=5.1.0a2,<6.0.0",
     # tests/e2e/test_pins_of_two_clients.py runs its HTTP listener
     "hivemind-http-protocol>=0.0.21a1",
+    # HiveMindWebsocketProtocol.stop, used by
+    # tests/e2e/test_refused_satellite_keeps_trying.py
+    "hivemind-websocket-protocol>=1.0.14a1",
 ]
 benchmark = [
     "websockets>=10.0",

@@ -128,7 +128,7 @@ def test_v3_client_is_refused_by_a_server_without_noise(monkeypatch):
         client = _make_client(m.network_protocol.url, "matrix-key",
                               MATRIX_PASSWORD)
         with pytest.raises(ConnectionRefusedError, match="requires protocol v3"):
-            client.connect(site_id="matrix-site")
+            client.connect(site_id="matrix-site", handshake_max_retries=1)
         assert client.crypto_key is None
         assert client.noise_transport is None
         client.close()
@@ -149,7 +149,7 @@ def test_v2_client_is_refused_by_a_v3_server():
                               max_protocol_version=2)
         with pytest.raises(ConnectionRefusedError,
                            match="requires the v3 Noise handshake"):
-            client.connect(site_id="matrix-site")
+            client.connect(site_id="matrix-site", handshake_max_retries=1)
         assert client.crypto_key is None
         assert client.noise_transport is None
         client.close()

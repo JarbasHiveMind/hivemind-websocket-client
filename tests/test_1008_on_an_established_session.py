@@ -28,6 +28,7 @@ cannot tell the two apart retries a rejected key forever". The three
 Moving the non-identity cases to their own close code is the other fix, and
 it is a wire change, so it is not taken here.
 """
+import time
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -74,6 +75,20 @@ class TestTheSyncClientOnClose(unittest.TestCase):
         emitted = [c.args[0] for c in client.emitter.emit.call_args_list]
         self.assertNotIn("auth_rejected", emitted)
         self.assertIn("close", emitted)
+
+    def test_the_first_frame_of_the_server_ends_the_doubt_after_xxpsk2(self):
+        """After its last XXpsk2 message the client reports a session that the
+        server can still refuse. It sends no confirmation, only frames."""
+        reason = "client Noise static key contradicts the pinned key"
+        for confirmed in (False, True):
+            with self.subTest(confirmed=confirmed):
+                client = _sync_client()
+                client.handshake_event.set()
+                client.noise_transport = MagicMock(
+                    peer_confirmed=confirmed, started=time.monotonic())
+                client.on_close(client.client, 1008, reason)
+                self.assertEqual(client._auth_rejected,
+                                 None if confirmed else reason)
 
     def test_an_ordinary_close_is_unchanged(self):
         client = _sync_client()

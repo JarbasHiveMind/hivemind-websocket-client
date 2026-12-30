@@ -179,6 +179,7 @@ class TestEveryRetryCallerRewaits(unittest.TestCase):
         client.connected_event = threading.Event()
         client.connected_event.set()
         client._auth_rejected = None
+        client._stop_event = threading.Event()
         client.protocol = MagicMock(deriving_key=False)
         with self.assertRaises(RuntimeError):
             client.wait_for_handshake(timeout=0.01, max_retries=2)

@@ -239,6 +239,15 @@ class _Client(HiveMessageBusClient):
         self._closed.set()
         self._answer.set()
 
+    def _session_accepted(self) -> bool:
+        # on_close counts the refusals of a session without an answer
+        return self.handshake_event.is_set()
+
+    def _record_refusal(self, reason: str) -> None:
+        """End the command: only a satellite waits until the cause is repaired."""
+        super()._record_refusal(reason)
+        self.close()
+
     def server_answers(self) -> bool:
         """True when the server took all that this client sent until now.
 

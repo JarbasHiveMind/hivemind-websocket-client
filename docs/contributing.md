@@ -34,7 +34,7 @@ uv pip install --python .venv/bin/python --prerelease=allow -e ".[test,e2e]"
 | `async` | `websockets` | `AsyncHiveMessageBusClient` |
 | `test` | `pytest`, `pytest-asyncio`, `pytest-cov`, `websockets` | The unit suite |
 | `dev` | `pytest`, `pytest-asyncio`, `pytest-cov`, `websockets` | The unit suite |
-| `e2e` | `hivescope`, `hivemind-core`, `hivemind-http-protocol` | The end-to-end suite |
+| `e2e` | `hivescope`, `hivemind-core`, `hivemind-http-protocol`, `hivemind-websocket-protocol` | The end-to-end suite |
 | `benchmark` | `websockets`, `psutil` | The scripts in `benchmarks/` |
 
 ## Test without a server
@@ -56,7 +56,7 @@ The first script writes `docs/img/encoding-sizes-results.json`. The second write
 ## Rules for a change
 
 - This library is the reference client of the HiveMind wire protocol. A change to `protocol.py`, `message.py`, `serialization.py`, `encryption.py` or `noise.py` must stay compatible with deployed servers and satellites.
-- A refused access key is fatal. Do not turn the 1008 refusal into a reconnect loop.
+- A refusal does not stop the sync client. It waits `REFUSED_RETRY_INTERVAL` seconds or more before the next attempt. Do not make this interval shorter than 60 seconds, because in 60 seconds hivemind-core blocks an access key after 5 failed handshakes and an IP address after 20. One refusal can cost two failed handshakes. A 1008 close on an established session is not a refusal, and the client reconnects after a few seconds.
 - `connect()` keeps its `handshake_max_retries` argument. Do not remove the bound.
 - `NodeIdentity` refuses an identity file that does not parse. Do not relax that check: a silent fallback loses the credentials, the pinned server keys and the trusted keys. When the lost file held a `name` or a `noise_key`, it also changes the Noise key. Every peer that pinned the old key then refuses the node.
 - A regression test fails before the fix and passes after it.

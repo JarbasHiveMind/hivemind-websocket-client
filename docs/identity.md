@@ -121,7 +121,7 @@ With no `app_name` and no shared file, `save()`, `create_keys()` and `connect()`
 
 An identity file that exists but does not parse stops the node. The library does not make a new identity in its place. A new identity has no credentials and no pinned server keys. It can also have another Noise key, and each server that pinned the old key then refuses the node. The error is `IdentityFileCorrupted`, and its message ends with `restore it from a backup or delete it to start over as a new node.`
 
-Restore the file from a backup. If you delete it, the node loses its credentials, its pinned server keys and its trusted keys. The Noise key is in a separate file. The node uses that file again when the deleted identity had no `name` and no `noise_key`. When the identity had one of these values, set it again in the new file. If the node gets another Noise key, run `hivemind-core reset-noise-pin` on the server, because the server pinned the old key.
+Restore the file from a backup. If you delete it, the node loses its credentials, its pinned server keys and its trusted keys. The Noise key is in a separate file. The node uses that file again when the deleted identity had no `name` and no `noise_key`. When the identity had one of these values, set it again in the new file. If the node gets another Noise key, run `hivemind-core reset-noise-pin <client id>` on the server, because the server pinned the old key.
 
 ---
 [← Install and connect](install-and-connect.md) · [Home](index.md) · [CLI reference →](cli.md)
