@@ -16,9 +16,12 @@ from hivescope import TopologyBuilder
 from json_database import JsonStorage
 from ovos_bus_client.message import Message
 from ovos_utils.fakebus import FakeBus
+from websocket import ABNF
 
 from hivemind_bus_client.client import HiveMessageBusClient
 from hivemind_bus_client.identity import NodeIdentity
+from hivemind_bus_client.noise import NOISE_PATTERN_KK, NOISE_PATTERN_XX
+from hivemind_bus_client.protocol import HiveMindSlaveProtocol
 from hivemind_bus_client.scripts import hmclient_cmds
 
 PASSWORD = "right-horse-battery-staple-92"
@@ -205,6 +208,82 @@ def test_close_ends_the_wait_of_a_refused_satellite(master, satellite, server_st
     thread.join(10)
     assert not thread.is_alive()
     assert errors == [error]
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="hivemind-websocket-client#404")
+@pytest.mark.parametrize("closes", ["before the bind", "after the bind"])
+def test_a_close_before_the_worker_exists_ends_connect(master, satellite, monkeypatch, closes):
+    """``connect()`` prepares its keys for up to seconds before it opens a socket."""
+    early = satellite("early")
+    bus = FakeBus()
+    unused = set(bus.ee.event_names())
+    bind = HiveMindSlaveProtocol.bind
+
+    def close():
+        closer = threading.Thread(target=early.client.close)
+        closer.start()
+        closer.join()
+
+    def bind_while_another_thread_closes(protocol, bus):
+        if closes == "before the bind":
+            close()
+        bind(protocol, bus)
+        if closes == "after the bind":
+            close()
+
+    monkeypatch.setattr(HiveMindSlaveProtocol, "bind", bind_while_another_thread_closes)
+    errors = []
+
+    def connect():
+        try:
+            early.client.connect(bus)
+        except (ConnectionRefusedError, RuntimeError) as e:
+            errors.append(f"{type(e).__name__}: {e}")
+
+    thread = threading.Thread(target=connect, daemon=True)
+    thread.start()
+    thread.join(10)
+    assert not thread.is_alive()
+    assert errors == ["RuntimeError: the client was closed during the handshake"]
+    assert early.client.stopping
+    assert early.refusals == []
+    assert set(bus.ee.event_names()) == unused
+
+    # the next connect() is not closed
+    monkeypatch.setattr(HiveMindSlaveProtocol, "bind", bind)
+    master.register_satellite("early-key", password=PASSWORD)
+    early.start()
+    assert _wait_for(lambda: early.connected)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="hivemind-websocket-client#413")
+def test_a_protocol_error_of_a_quiet_first_session_is_not_a_refusal(
+        master, satellite, monkeypatch):
+    """hivemind-core sends no frame by itself after ``XXpsk2``."""
+    monkeypatch.setattr("hivemind_bus_client.client.CLIENT_KEY_CHECK_TIME", 0.5,
+                        raising=False)
+    # a client that takes the slow wait does not return during this test
+    monkeypatch.setattr("hivemind_bus_client.client.REFUSED_RETRY_INTERVAL", 1e6)
+    master.register_satellite("quiet-key", password=PASSWORD, allowed_types=ALLOWED)
+    quiet = satellite("quiet").start()
+    assert _wait_for(lambda: quiet.connected)
+    first = quiet.client.noise_transport
+    assert quiet.client.protocol._noise_pattern == NOISE_PATTERN_XX
+    time.sleep(1)
+    assert not first.peer_confirmed
+
+    closes = []
+    on_close = quiet.client.client.on_close
+    quiet.client.client.on_close = lambda *args: (closes.append(args[1]), on_close(*args))
+    quiet.client.client.send(b"not a Noise frame", ABNF.OPCODE_BINARY)
+    assert _wait_for(lambda: quiet.connected and quiet.client.noise_transport is not first)
+    assert closes == [1008]
+    assert quiet.refusals == []
+    # the last message of KKpsk0 comes from the server, after its check
+    assert quiet.client.protocol._noise_pattern == NOISE_PATTERN_KK
+    assert quiet.client.noise_transport.peer_confirmed
 
 
 @pytest.mark.parametrize("command", [
