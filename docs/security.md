@@ -21,7 +21,7 @@ protocol v3 Noise session established (pattern=KKpsk0)
 When the server presents a key that is not the pinned key, the client refuses the session. `connect(handshake_max_retries=3)` raises this error:
 
 ```text
-ConnectionRefusedError: HiveMind refused this identity: the server Noise static key for <host>:<port> does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client --app <name> forget-server' only if the master was reinstalled or replaced
+ConnectionRefusedError: HiveMind refused this identity: the server Noise static key for <host>:<port> does not match the pinned key. Another machine may be answering at this address. Only if the master was reinstalled or replaced, stop the satellite, run 'hivemind-client --app <name> forget-server', then start it again
 ```
 
 With `handshake_max_retries=0` the sync client can raise `RuntimeError: timed out waiting for handshake` first.
@@ -37,8 +37,8 @@ When the password is correct and hivemind-core has a new key, `forget-server` re
 1. Give the client and hivemind-core the same password. hivemind-core stores it with `hivemind-core add-client --password`, and the client with `hivemind-client --app <name> set-identity --password`. The password never goes on the wire.
 2. Connect once. The client trusts the server key that it sees and saves it in `pinned_noise_keys`.
 3. When hivemind-core has a new key, for example after a reinstall, repair each client:
-   1. If the reinstall also removed the client database, add the client again with `hivemind-core add-client`. Use the same access key, password and permissions. Step 4 shows how to set the permissions.
-   2. Stop every application that uses the identity.
+   1. Stop every application that uses the identity.
+   2. If the reinstall also removed the client database, add the client again with `hivemind-core add-client`. Use the same access key and password. Add `--allow <type>` for each message type that the client sends, for example `--allow recognizer_loop:utterance`.
    3. Run `hivemind-client --app <name> forget-server`. If the identity stores no address, add `--host <address>` and `--port <port>`.
    4. If only an HTTP client uses the identity, the command lists the `node_id` pins and removes none. Run `hivemind-client --app <name> forget-server --pinned-key <key>` for the pin of this server, without `--host` and `--port`. See [Forget a server key](#forget-a-server-key).
    5. Wait one minute, then start the applications again.
@@ -127,7 +127,7 @@ A connection never removes or replaces a pin. Only `forget-server` does. When `K
 
 ### Forget a server key
 
-Stop every client that uses the identity before you run `forget-server`. A client holds a copy of the identity in memory. When it saves that copy, it can write the old pin again ([issue #358, a running client restores a removed pin](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/358)).
+Stop every client that uses the identity before you run `forget-server`. A client holds a copy of the identity in memory. It refuses the server until you start it again, also after `forget-server`. When it saves that copy, it can write the old pin again ([issue #358, a running client restores a removed pin](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/358)).
 
 `forget-server` removes the pin for one `host:port`. The defaults come from the identity. For a WebSocket client that connects to a different address, add `--host` and `--port`:
 

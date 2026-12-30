@@ -34,7 +34,7 @@ uv pip install --python .venv/bin/python --prerelease=allow -e ".[test,e2e]"
 | `async` | `websockets` | `AsyncHiveMessageBusClient` |
 | `test` | `pytest`, `pytest-asyncio`, `pytest-cov`, `websockets` | The unit suite |
 | `dev` | `pytest`, `pytest-asyncio`, `pytest-cov`, `websockets` | The unit suite |
-| `e2e` | `hivescope`, `hivemind-core`, `hivemind-http-protocol` | The end-to-end suite |
+| `e2e` | `hivescope`, `hivemind-core`, `hivemind-http-protocol`, `hivemind-websocket-protocol` | The end-to-end suite |
 | `benchmark` | `websockets`, `psutil` | The scripts in `benchmarks/` |
 
 ## Test without a server
