@@ -89,18 +89,21 @@ If you did not reinstall or restore it, find out which machine answers at that a
 ## The pinned server offers no protocol 3
 
 ```text
-ConnectionRefusedError: HiveMind refused this identity: the server at <host>:<port> offers no handshake that can check its pinned key. Another machine may be answering at this address. Run 'hivemind-client --app <name> forget-server --host <host> --port <port>' only if this server now has a release without protocol 3
+ConnectionRefusedError: HiveMind refused this identity: the server at <host>:<port> offers no handshake that can check its pinned key. Another machine may be answering at this address. Run 'hivemind-client --app <name> forget-server --host <host> --port <port>' only if this server must keep a release without protocol 3
 ```
 
 The client used the encrypted handshake of protocol 3 with this server before, and stored (pinned) the key of the server. The machine that answers does not offer protocol 3, so the client cannot check the key.
 
 Find the case that applies:
 
-- You installed an older hivemind-core, for example 4.0.0, or you installed hivemind-core again without `--prerelease=allow`, which can select 4.0.0. Do not run the command in the error. In the Python environment of hivemind-core on the server, run `uv pip show hivemind-core` to see the version. Upgrade it with `uv pip install -U --prerelease=allow hivemind-core`. If the server uses `hivemind-http-protocol`, add that name to the command. Then start hivemind-core and the application again.
+- You installed an older hivemind-core by accident, for example 4.0.0, or you installed hivemind-core again without `--prerelease=allow`, which can select 4.0.0. Do not run the command in the error. In the Python environment of hivemind-core on the server, run `uv pip show hivemind-core` to see the version. Upgrade it with `uv pip install -U --prerelease=allow hivemind-core`. If the server uses `hivemind-http-protocol`, add that name to the command. Then restart hivemind-core and the application. If the error then says that the key does not match the pinned key, follow [The server key changed](#the-server-key-changed).
+- You must keep the older release. Follow [A pinned server without protocol 3](security.md#a-pinned-server-without-protocol-3).
 - Your server has a new address, and another machine has the old one. Follow [When the server moves](security.md#when-the-server-moves). Do not remove the pin.
 - You did not change the server. Find out which machine answers at that address, for example in the device list of your router, and keep the pin. If it is your server, look at the version of hivemind-core as in the first case.
 
-[A pinned server without protocol 3](security.md#a-pinned-server-without-protocol-3) has the details, and the steps to keep an older release.
+If the error contains `its settings prevent the protocol 3 handshake`, the server is not the cause. Set a password, and set `max_protocol_version` to 3 in the application. Do not remove the pin.
+
+[A pinned server without protocol 3](security.md#a-pinned-server-without-protocol-3) has the details.
 
 ## The client refuses to create the shared file
 

@@ -1177,7 +1177,7 @@ class HiveMindSlaveProtocol:
                       "that can check its pinned key. Another machine may be "
                       "answering at this address. Run "
                       f"'{self._forget_server_command()}' only if this server "
-                      "now has a release without protocol 3")
+                      "must keep a release without protocol 3")
         LOG.error(f"refusing the legacy handshake: {reason}")
         self._latch_refusal(reason)
         self._close_connection()
