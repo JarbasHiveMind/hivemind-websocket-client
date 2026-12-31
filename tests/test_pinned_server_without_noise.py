@@ -226,8 +226,6 @@ def test_the_timed_retry_sends_no_frame(offer, password, identity):
     proto.hm.close_connection.assert_called()
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#362")
 def test_a_kk_only_offer_after_a_failed_kk_sends_no_legacy_frame(identity):
     identity.pin_noise_key("hive.example:5678", PIN)
     proto = _protocol(identity)

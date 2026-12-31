@@ -90,16 +90,14 @@ def test_the_command_leaves_the_pin_of_another_server(
 
 @both_clients
 @both_refusals
-def test_the_command_has_no_address_for_the_server_of_the_identity(
+def test_the_command_has_the_address_of_the_identity_too(
         client_class, refusal):
     command, pins = _refuse(client_class, refusal, "ws://hive.example", None,
                             "hive.example", 5678)
-    assert command == f"--app {APP} forget-server"
+    assert command == f"--app {APP} forget-server --host hive.example --port 5678"
     assert pins == {}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#357")
 @both_clients
 @both_refusals
 def test_a_new_address_in_the_identity_file_keeps_its_pin(client_class, refusal):
@@ -110,8 +108,6 @@ def test_a_new_address_in_the_identity_file_keeps_its_pin(client_class, refusal)
     assert pins == {"hive.example:5678": OTHER_PIN}, command
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="hivemind-websocket-client#357")
 @both_clients
 @both_refusals
 def test_a_shell_does_not_change_the_address_in_the_command(client_class, refusal):

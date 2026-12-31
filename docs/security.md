@@ -21,12 +21,12 @@ protocol v3 Noise session established (pattern=KKpsk0)
 When the server presents a key that is not the pinned key, the client refuses the session and stops. The sync client and the async client raise:
 
 ```text
-ConnectionRefusedError: HiveMind refused this identity: the server Noise static key for <host>:<port> does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client --app <name> forget-server' only if the master was reinstalled or replaced
+ConnectionRefusedError: HiveMind refused this identity: the server Noise static key for <host>:<port> does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client --app <name> forget-server --host <host> --port <port>' only if the master was reinstalled or replaced
 ```
 
 With `handshake_max_retries=0` the sync client can raise `RuntimeError: timed out waiting for handshake` first.
 
-The command contains `--app` when the identity has an application name. For a `host:port` pin, it contains `--host` and `--port` when the client does not use the address in the identity. For a `node_id` pin, it contains `--pinned-key`. Copy the whole command, because without the address it can remove the pin of another server.
+The command contains `--app` when the identity has an application name. For a `host:port` pin, it contains the `--host` and `--port` of the refused server. For a `node_id` pin, it contains `--pinned-key`. Copy the whole command, because without the address it can remove the pin of another server.
 
 After a key change, the HTTP client can also fail with `ConnectionRefusedError: HiveMind closed the session during the handshake`, which does not name the key or the command. A wrong password can give the same error ([issue #361, the HTTP client gives no cause](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/361)).
 
@@ -39,8 +39,8 @@ When the password is correct and hivemind-core has a new key, `forget-server` re
 3. When hivemind-core has a new key, for example after a reinstall, repair each client:
    1. If the reinstall also removed the client database, add the client again with `hivemind-core add-client`. Use the same access key, password and permissions. Step 4 shows how to set the permissions.
    2. Stop every application that uses the identity.
-   3. Run `hivemind-client --app <name> forget-server`. If the application does not use the address in the identity, add `--host <address>` and `--port <port>`.
-   4. If only an HTTP client uses the identity, the command lists the `node_id` pins and removes none. Run `hivemind-client --app <name> forget-server --pinned-key <key>` for the pin of this server, without `--host` and `--port`. See [Forget a server key](#forget-a-server-key).
+   3. Run the whole command in the error: `hivemind-client --app <name> forget-server --host <address> --port <port>`.
+   4. If only an HTTP client uses the identity, run `hivemind-client --app <name> forget-server` in place of step 3. It lists the `node_id` pins and removes none. Then run `hivemind-client --app <name> forget-server --pinned-key <key>` for the pin of this server, without `--host` and `--port`. See [Forget a server key](#forget-a-server-key).
    5. Wait one minute, then start the applications again.
 4. To change the password, change it on the server first, then on the client. hivemind-core has no command that changes a password, and `add-client` refuses an access key that exists:
    1. On the client, stop every application that uses the identity.
@@ -128,17 +128,17 @@ An async client that has a `node_id` pin for the server and no `host:port` pin f
 Only the Noise handshake can check a pin. When the client finds a pin and the server offers no Noise handshake that the client can use, the client sends no handshake and stops:
 
 ```text
-ConnectionRefusedError: HiveMind refused this identity: the server at 127.0.0.1:15678 offers no handshake that can check its pinned key. Another machine may be answering at this address. Run 'hivemind-client --app docs-sat forget-server' only if this server now has a release without protocol 3
+ConnectionRefusedError: HiveMind refused this identity: the server at <host>:<port> offers no handshake that can check its pinned key. Another machine may be answering at this address. Run 'hivemind-client --app <name> forget-server --host <host> --port <port>' only if this server now has a release without protocol 3
 ```
 
 There are two possible causes:
 
 - Another machine answers at the address of the server. Do not remove the pin. Find out which machine has that address, for example in the device list of your router.
-- The server has an older hivemind-core, for example 4.0.0, which has no protocol 3. Upgrade it with `uv pip install -U --prerelease=allow hivemind-core`. Without `--prerelease=allow`, the command can select 4.0.0. If you must keep the older release, stop every client that uses the identity and run the whole command in the error, with its `--host` and `--port` when it has them. Then start the clients again. They check only the password of the server, not its key, and they pin no key. After a later upgrade of the server, they trust the first key that they see.
+- The server has an older hivemind-core, for example 4.0.0, which has no protocol 3. Upgrade it with `uv pip install -U --prerelease=allow hivemind-core`. If the server uses `hivemind-http-protocol`, add that name to the command. Without `--prerelease=allow`, the command can select 4.0.0. If you must keep the older release, stop every client that uses the identity and run the whole command in the error. Then start the clients again. They check only the password of the server, not its key, and they pin no key. After a later upgrade of the server, they trust the first key that they see.
 
 The client also stops when its own settings prevent the Noise handshake. The error then contains `its settings prevent the protocol 3 handshake that checks the key`. Set a password, and keep `max_protocol_version` at 3.
 
-The client does not connect again by itself. When the server changes while an application runs, the log of a WebSocket client has the same reason in a line that ends with `Not reconnecting.` After you correct the cause, start the application again.
+The client does not connect again by itself. When the server changes while an application runs, the sync client reconnects, refuses the server and logs the same reason in a line that ends with `Not reconnecting.` The async client has no background reconnect. It logs nothing about the changed server until the application calls `connect()` again, and that call raises the error. After you correct the cause, start the application again.
 
 Only a `host:port` pin gives this protection against each machine at the address. A client that uses a `node_id` pin finds it with the `node_id` that the server announces, and nothing authenticates that value. A machine that announces a different `node_id`, or none, can get the legacy handshake:
 
@@ -175,7 +175,7 @@ hivemind-client --app docs-sat forget-server --pinned-key <key>
 
 When `forget-server` removes a `host:port` pin and still lists a `node_id` pin, that pin can hold the old key or the current key of the server. The async client and the HTTP client accept only the key in the pin. Name that key only when one of these clients refuses the server.
 
-Use `forget-server` only when you know that hivemind-core changed its key, when you keep [a release without protocol 3](#a-pinned-server-without-protocol-3), or when the pin belongs to a machine that is not your server. A changed key with no reinstall can mean that another machine answers at that address.
+Use `forget-server` only when you know that hivemind-core changed its key, when you keep [a release without protocol 3](#a-pinned-server-without-protocol-3), or when the client pinned the key of a machine that is not your server. A changed key with no reinstall can mean that another machine answers at that address.
 
 If the client is refused again after `forget-server`, check these causes:
 

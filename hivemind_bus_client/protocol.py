@@ -4,7 +4,7 @@ import pybase64
 import json
 import os
 import random
-
+import shlex
 import threading
 import time
 from dataclasses import dataclass, field
@@ -630,12 +630,9 @@ class HiveMindSlaveProtocol:
         if cfg is None or not self.identity.get_pinned_noise_key(self._noise_pin_id):
             # the pin is under node_id, where a host and port cannot find it
             return f"{command} --pinned-key {self._pinned_server_key()}"
-        # forget-server takes the address of the identity, which is not always
-        # the address of this client
-        host = (self.identity.default_master or "").replace("ws://", "").replace("wss://", "")
-        if self._noise_pin_id != f"{host}:{self.identity.default_port or 5678}":
-            command += f" --host {cfg.host} --port {cfg.port}"
-        return command
+        # without an address, forget-server takes the one in the identity file,
+        # which can name another server
+        return f"{command} --host {shlex.quote(cfg.host)} --port {cfg.port}"
 
     def _emit(self, message: HiveMessage) -> Optional[asyncio.Future]:
         """Send a protocol frame through the bound client.
@@ -695,10 +692,9 @@ class HiveMindSlaveProtocol:
         noise_params = payload.get("noise")
         if not isinstance(noise_params, dict):
             return False
-        pinned = self._pinned_server_key()
         return select_noise_options(noise_params.get("patterns") or [],
                                     noise_params.get("suites") or [],
-                                    pinned) is not None
+                                    self._kk_candidate_pin()) is not None
 
     @property
     def deriving_key(self) -> bool:

@@ -238,7 +238,8 @@ def test_the_refusal_names_the_command_that_removes_the_pin(identity):
     identity.pin_noise_key(PIN_ID, SERVER_STATIC_KEY)
     proto = _protocol(identity)
     _complete_noise(proto, "cd" * 32)
-    assert "'hivemind-client forget-server'" in proto.hm._auth_rejected
+    assert ("'hivemind-client forget-server --host hive.example --port 5678'"
+            in proto.hm._auth_rejected)
     assert "Another machine may be answering" in proto.hm._auth_rejected
 
 

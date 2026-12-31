@@ -77,26 +77,26 @@ A `wss://` address of a server with no TLS makes `HiveMessageBusClient.connect()
 ## The server key changed
 
 ```text
-Error: HiveMind refused this identity: the server Noise static key for <host>:<port> does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client --app <name> forget-server' only if the master was reinstalled or replaced
+Error: HiveMind refused this identity: the server Noise static key for <host>:<port> does not match the pinned key. Another machine may be answering at this address. Run 'hivemind-client --app <name> forget-server --host <host> --port <port>' only if the master was reinstalled or replaced
 ```
 
 The server shows a Noise key that is not the pinned key.
 
-Fix: if you reinstalled or restored hivemind-core, stop every application that uses the identity. Run the whole command in the error, for example `hivemind-client --app <name> forget-server --host <address> --port <port>`. The address is in the command only when the application does not use the address in the identity. Without it, the command can remove the pin of another server. For an identity that only an HTTP client uses, the command lists the pin and does not remove it, so run it again with `--pinned-key <key>`, without `--host` and `--port`. Wait one minute, then start the applications again. If the client is refused again, [Forget a server key](security.md#forget-a-server-key) lists the causes.
+Fix: if you reinstalled or restored hivemind-core, stop every application that uses the identity. Run the whole command in the error: `hivemind-client --app <name> forget-server --host <address> --port <port>`. Without the address, the command can remove the pin of another server. For an identity that only an HTTP client uses, run `hivemind-client --app <name> forget-server`, which lists the pin and does not remove it. Then run it again with `--pinned-key <key>`, without `--host` and `--port`. Wait one minute, then start the applications again. If the client is refused again, [Forget a server key](security.md#forget-a-server-key) lists the causes.
 
 If you did not reinstall or restore it, find out which machine answers at that address before you trust it. [Security](security.md#server-key-pinning) has the details.
 
 ## The pinned server offers no protocol 3
 
 ```text
-ConnectionRefusedError: HiveMind refused this identity: the server at 127.0.0.1:15678 offers no handshake that can check its pinned key. Another machine may be answering at this address. Run 'hivemind-client --app docs-sat forget-server' only if this server now has a release without protocol 3
+ConnectionRefusedError: HiveMind refused this identity: the server at <host>:<port> offers no handshake that can check its pinned key. Another machine may be answering at this address. Run 'hivemind-client --app <name> forget-server --host <host> --port <port>' only if this server now has a release without protocol 3
 ```
 
 The client used the encrypted handshake of protocol 3 with this server before, and stored (pinned) the key of the server. The machine that answers does not offer protocol 3, so the client cannot check the key.
 
 Find the case that applies:
 
-- You installed an older hivemind-core, for example 4.0.0, or you installed hivemind-core again without `--prerelease=allow`, which can select 4.0.0. Do not run the command in the error. In the Python environment of hivemind-core on the server, run `uv pip show hivemind-core` to see the version. Upgrade it with `uv pip install -U --prerelease=allow hivemind-core`. Then start hivemind-core and the application again.
+- You installed an older hivemind-core, for example 4.0.0, or you installed hivemind-core again without `--prerelease=allow`, which can select 4.0.0. Do not run the command in the error. In the Python environment of hivemind-core on the server, run `uv pip show hivemind-core` to see the version. Upgrade it with `uv pip install -U --prerelease=allow hivemind-core`. If the server uses `hivemind-http-protocol`, add that name to the command. Then start hivemind-core and the application again.
 - Your server has a new address, and another machine has the old one. Follow [When the server moves](security.md#when-the-server-moves). Do not remove the pin.
 - You did not change the server. Find out which machine answers at that address, for example in the device list of your router, and keep the pin. If it is your server, look at the version of hivemind-core as in the first case.
 

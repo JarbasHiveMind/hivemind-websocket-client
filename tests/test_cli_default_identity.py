@@ -114,13 +114,13 @@ def test_the_advice_for_a_changed_server_key_works_after_a_first_run(config, ser
     identity.pin_noise_key(f"127.0.0.1:{server.port}", "09" + "00" * 31)
     result = _run(server)
     assert result.exit_code == 1
-    command = "hivemind-client --app hivemind-client forget-server"
+    address = ["--host", "127.0.0.1", "--port", str(server.port)]
+    command = " ".join(["hivemind-client --app hivemind-client forget-server", *address])
     assert f"'{command}'" in result.output, result.output
     assert "Traceback" not in result.output
-    for forget in (command.split()[1:], ["forget-server"]):
+    for forget in (command.split()[1:], ["forget-server", *address]):
         identity.pin_noise_key(f"127.0.0.1:{server.port}", "09" + "00" * 31)
-        result = CliRunner().invoke(scripts.hmclient_cmds, [
-            *forget, "--host", "127.0.0.1", "--port", str(server.port)])
+        result = CliRunner().invoke(scripts.hmclient_cmds, forget)
         assert f"forgot pinned key for 127.0.0.1:{server.port}" in result.output
 
 
