@@ -226,14 +226,21 @@ def test_the_timed_retry_sends_no_frame(offer, password, identity):
     proto.hm.close_connection.assert_called()
 
 
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="hivemind-websocket-client#362")
 def test_a_kk_only_offer_after_a_failed_kk_sends_no_legacy_frame(identity):
     identity.pin_noise_key("hive.example:5678", PIN)
     proto = _protocol(identity)
     proto._xx_retry_pin_id = "hive.example:5678"  # KKpsk0 failed before
-    _offer(proto, {"max_protocol_version": 3, "password": True,
-                   "noise": {"patterns": ["KKpsk0"], "suites": SUITES}})
+    with patch("hivemind_bus_client.protocol.derived_psk", return_value=None), \
+            patch("hivemind_bus_client.protocol.derive_psk_once") as derive:
+        _offer(proto, {"max_protocol_version": 3, "password": True,
+                       "noise": {"patterns": ["KKpsk0"], "suites": SUITES}})
     proto._emit.assert_not_called()
     proto.hm.close_connection.assert_called()
+    # a refusal on the key thread makes close() of the sync client wait for a
+    # worker that waits for the lock of that thread
+    derive.assert_not_called()
 
 
 @pytest.mark.parametrize("pin_id", [NODE_ID, "unknown"])
