@@ -51,7 +51,7 @@ def _offer_protocol_2(satellite, server):
 
 def test_the_pinned_satellite_sends_nothing_and_keeps_its_pin(hive):
     master, first, second, server = hive
-    pins = first.identity.pinned_noise_keys
+    pins = dict(first.identity.pinned_noise_keys)
     assert list(pins) == [first.slave_protocol._noise_pin_id]
 
     _offer_protocol_2(first, server)
