@@ -76,3 +76,7 @@ class Z85DecodeError(DecodingError):
 
 class IdentityFileCorrupted(HiveMindException):
     """ The identity file exists but could not be read """
+
+
+class SharedIdentityRefused(HiveMindException, ValueError):
+    """ An identity with no app_name would create the shared identity file """

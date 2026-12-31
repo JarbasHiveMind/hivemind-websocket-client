@@ -124,6 +124,8 @@ def test_without_an_app_name_the_shared_file_is_read_and_warned_about(home):
 def test_a_cli_write_with_app_lands_in_the_application_file(home, command):
     from hivemind_bus_client.scripts import hmclient_cmds
     shared = _provision_shared()
+    with open(shared.noise_key, "wb") as key:  # it connected before
+        key.write(bytes(32))
     before = dict(shared.IDENTITY_FILE)
     result = CliRunner().invoke(hmclient_cmds, ["--app", "voice-sat"] + command)
     assert result.exit_code == 0, result.output

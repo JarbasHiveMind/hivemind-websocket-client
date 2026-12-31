@@ -254,6 +254,8 @@ def test_setting_a_new_password_clears_the_cache(tmp_path, monkeypatch):
     from hivemind_bus_client import scripts
 
     class _Identity:
+        uses_shared_fallback = False
+        refuses_to_create_shared = False
         password = _password("old")
         access_key = "key"
         site_id = "site"

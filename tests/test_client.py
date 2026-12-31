@@ -274,8 +274,11 @@ class TestHiveMessageBusClientOnError(unittest.TestCase):
         self.assertFalse(client.handshake_event.is_set())
         client.client.close.assert_called_once_with()
 
-    def _during_the_start_of_the_worker(self, client, call):
-        """Run ``call`` while run_in_thread() is between create and start."""
+    def _during_the_start_of_the_worker(self, client, call, joined=None):
+        """Run ``call`` while run_in_thread() is between create and start.
+
+        ``joined`` is set when ``call`` joins the worker.
+        """
         created, begin = Event(), Event()
 
         class SlowThread(Thread):
@@ -283,6 +286,11 @@ class TestHiveMessageBusClientOnError(unittest.TestCase):
                 created.set()
                 begin.wait(5)
                 super().start()
+
+            def join(self, timeout=None):
+                if joined is not None:
+                    joined.set()
+                super().join(timeout)
 
         with patch("hivemind_bus_client.client.Thread", SlowThread):
             starter = Thread(target=client.run_in_thread, daemon=True)
@@ -299,10 +307,18 @@ class TestHiveMessageBusClientOnError(unittest.TestCase):
 
     def test_run_forever_while_the_worker_thread_starts(self):
         client = _make_client()
-        # the worker ends after one connection, so run_forever() returns
-        client.client.run_forever.side_effect = (
-            lambda **_: client._stop_event.set())
-        self._during_the_start_of_the_worker(client, client.run_forever)
+        joined = Event()
+
+        def connection(**_):
+            # the worker ends after one connection, so run_forever() returns.
+            # A worker that ends before run_forever() joins it leaves nothing
+            # to join, and run_forever() then connects again, as it must.
+            joined.wait(30)
+            client._stop_event.set()
+
+        client.client.run_forever.side_effect = connection
+        self._during_the_start_of_the_worker(client, client.run_forever, joined)
+        self.assertTrue(joined.is_set())
         client.client.run_forever.assert_called_once()
 
     @patch("hivemind_bus_client.client.Thread")

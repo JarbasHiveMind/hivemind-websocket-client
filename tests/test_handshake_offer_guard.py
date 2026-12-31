@@ -26,7 +26,7 @@ REPLY = {"noise": {"msg": "ab12cd34"}}
 def _protocol():
     proto = HiveMindSlaveProtocol.__new__(HiveMindSlaveProtocol)
     proto.receive_noise_handshake = MagicMock()
-    proto.start_noise_handshake = MagicMock()
+    proto._begin_noise_handshake = MagicMock()
     proto._should_use_noise = MagicMock(return_value=True)
     proto.noise_handshake = None
     proto._server_handshake_payload = None
@@ -40,7 +40,7 @@ def _msg(payload):
 def test_the_offer_starts_the_handshake_when_nothing_is_in_flight():
     proto = _protocol()
     proto.handle_handshake(_msg(OFFER))
-    proto.start_noise_handshake.assert_called_once()
+    proto._begin_noise_handshake.assert_called_once()
     proto.receive_noise_handshake.assert_not_called()
 
 
@@ -50,7 +50,7 @@ def test_a_repeated_offer_mid_handshake_is_ignored():
     proto.handle_handshake(_msg(OFFER))
     # not mistaken for the reply, and not restarted either
     proto.receive_noise_handshake.assert_not_called()
-    proto.start_noise_handshake.assert_not_called()
+    proto._begin_noise_handshake.assert_not_called()
 
 
 def test_the_genuine_noise_reply_is_still_delivered():
@@ -76,7 +76,7 @@ def test_a_handshake_frame_after_the_session_is_established_is_ignored():
     proto._noise_established = True
     proto.handle_handshake(_msg(OFFER))
     proto.receive_noise_handshake.assert_not_called()
-    proto.start_noise_handshake.assert_not_called()
+    proto._begin_noise_handshake.assert_not_called()
     # the established flag itself is untouched by the stray frame
     assert proto._noise_established is True
 
@@ -89,7 +89,7 @@ def test_established_guard_and_in_flight_offer_guard_are_both_applied():
 
     # not established yet, no handshake in flight: the offer starts one
     proto.handle_handshake(_msg(OFFER))
-    proto.start_noise_handshake.assert_called_once()
+    proto._begin_noise_handshake.assert_called_once()
 
     # handshake now in flight: a repeated msg-less offer is dropped, the
     # in-flight handshake object is left untouched

@@ -8,7 +8,7 @@ still in flight when that timer fires.
 ``start_handshake`` used to read:
 
     if self._server_handshake_payload and self._should_use_noise(...):
-        self.start_noise_handshake(...)
+        self._begin_noise_handshake(...)
         return
     self._legacy_start_handshake(self._server_handshake_payload or {}, retry=True)
 
@@ -81,7 +81,7 @@ class TestTheRetryDoesNotDowngradeOnNoEvidence(unittest.TestCase):
         taken = []
         with patch.object(HiveMindSlaveProtocol, "_legacy_start_handshake",
                           lambda self, *a, **k: taken.append("legacy")), \
-             patch.object(HiveMindSlaveProtocol, "start_noise_handshake",
+             patch.object(HiveMindSlaveProtocol, "_begin_noise_handshake",
                           lambda self, *a, **k: taken.append("noise")), \
              patch.object(HiveMindSlaveProtocol, "_should_use_noise",
                           lambda self, payload: v3_capable):
@@ -123,7 +123,7 @@ class TestTheRetryDoesNotDowngradeOnNoEvidence(unittest.TestCase):
         protocol._noise_established = True
         with patch.object(HiveMindSlaveProtocol, "_legacy_start_handshake",
                           lambda self, *a, **k: self.fail("sent a handshake")), \
-             patch.object(HiveMindSlaveProtocol, "start_noise_handshake",
+             patch.object(HiveMindSlaveProtocol, "_begin_noise_handshake",
                           lambda self, *a, **k: self.fail("sent a handshake")):
             protocol.start_handshake()
 
@@ -133,7 +133,7 @@ class TestTheRetryDoesNotDowngradeOnNoEvidence(unittest.TestCase):
         protocol.noise_handshake = MagicMock()
         with patch.object(HiveMindSlaveProtocol, "_legacy_start_handshake",
                           lambda self, *a, **k: self.fail("sent a handshake")), \
-             patch.object(HiveMindSlaveProtocol, "start_noise_handshake",
+             patch.object(HiveMindSlaveProtocol, "_begin_noise_handshake",
                           lambda self, *a, **k: self.fail("sent a handshake")):
             protocol.start_handshake()
 
@@ -179,7 +179,7 @@ class TestEveryRetryCallerRewaits(unittest.TestCase):
         client.connected_event = threading.Event()
         client.connected_event.set()
         client._auth_rejected = None
-        client.protocol = MagicMock()
+        client.protocol = MagicMock(deriving_key=False)
         with self.assertRaises(RuntimeError):
             client.wait_for_handshake(timeout=0.01, max_retries=2)
         self.assertEqual(client.protocol.start_handshake.call_count, 2)
