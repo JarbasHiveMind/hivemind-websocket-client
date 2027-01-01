@@ -178,10 +178,11 @@ class AsyncHiveMessageBusClient:
         self.bin_callbacks = bin_callbacks or BinaryDataCallbacks()
         # highest HiveMind protocol version this client will negotiate
         # (HIVEMIND-WIRE-1 §2), mirroring the sync client. 3 -> Noise
-        # handshake when the server also supports it; servers capped at 2 or
-        # lower fall back to the legacy handshake transparently. The shared
-        # HiveMindSlaveProtocol._should_use_noise reads this attribute, so it
-        # MUST exist for v3 Noise to be negotiated. Set to 2 to force legacy.
+        # handshake when the server also supports it. A server capped at 2 or
+        # lower gets the legacy handshake, or a refusal when its key is
+        # pinned. The shared HiveMindSlaveProtocol._should_use_noise reads
+        # this attribute, so it MUST exist for v3 Noise to be negotiated. 2
+        # forbids the Noise handshake.
         self.max_protocol_version = max_protocol_version
         # established protocol v3 Noise session (None on v2 and below)
         self.noise_transport = None

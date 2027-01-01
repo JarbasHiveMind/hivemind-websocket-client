@@ -66,7 +66,7 @@ The HTTP client has no `once()` and no method that waits for a message, such as 
 | `useragent` | `"HiveMindHTTPClientV1.0"` | Name sent with the access key |
 | `self_signed` | `True` | Not used by this client |
 | `http_timeout` | `30` | Seconds for each HTTP request (`HTTP_TIMEOUT`) |
-| `max_protocol_version` | `3` | Set `2` to force the legacy handshake |
+| `max_protocol_version` | `3` | `2` forbids the Noise handshake, so the client connects only to a server that accepts the legacy handshake. hivemind-core 5 or later refuses it. A client that has a pin for the `node_id` of the server [refuses the server](security.md#a-pinned-server-without-protocol-3) |
 | `compress`, `binarize`, `share_bus`, `bin_callbacks` | as the WebSocket client | See [Install and connect](install-and-connect.md#reference) |
 | `internal_bus` | `None` | Only its session ID is used. No message goes on this bus. Give the bus to `connect(bus=...)`. |
 

@@ -210,8 +210,9 @@ class HiveMessageBusClient(OVOSBusClient):
         self.bin_callbacks = bin_callbacks
         # highest HiveMind protocol version this client will negotiate
         # (HIVEMIND-WIRE-1 §2). 3 -> Noise handshake when the server also
-        # supports it; servers capped at 2 or lower fall back to the legacy
-        # handshake transparently. Set to 2 to force the legacy handshake.
+        # supports it. A server capped at 2 or lower gets the legacy
+        # handshake, or a refusal when its key is pinned. 2 forbids the Noise
+        # handshake.
         self.max_protocol_version = max_protocol_version
         # established protocol v3 Noise session (None on v2 and below)
         self.noise_transport = None

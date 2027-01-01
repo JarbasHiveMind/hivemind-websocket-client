@@ -304,7 +304,8 @@ def quoted(line):
     if line in SERVER_REASONS:
         return True
     # the repair command that the client builds in a pinned-key refusal
-    if re.fullmatch(r"hivemind-client( --app \S+)? forget-server( --pinned-key \S+)?", line):
+    if re.fullmatch(r"hivemind-client( --app \S+)? forget-server"
+                    r"( --pinned-key \S+| --host \S+ --port \S+)", line):
         return "forget-server" in commands
     for template in TEMPLATES:
         pattern = "(.*?)".join(re.escape(p) for p in template.split("\0"))

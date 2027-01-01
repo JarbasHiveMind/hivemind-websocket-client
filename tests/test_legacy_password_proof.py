@@ -22,7 +22,9 @@ def keys():
 def _protocol(handshake):
     hm = MagicMock(password=PASSWORD, max_protocol_version=3, crypto_key=None,
                    session_id="sess", handshake_event=threading.Event())
-    proto = HiveMindSlaveProtocol(hm=hm, identity=MagicMock(public_key="PUB"))
+    identity = MagicMock(public_key="PUB")
+    identity.get_pinned_noise_key.return_value = None
+    proto = HiveMindSlaveProtocol(hm=hm, identity=identity)
     proto.handshake = handshake
     proto.internal_protocol = MagicMock(node_id="")
     proto._emit = MagicMock()

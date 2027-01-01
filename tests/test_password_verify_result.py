@@ -27,11 +27,12 @@ def _handshake(password):
 
 def _protocol():
     proto = HiveMindSlaveProtocol.__new__(HiveMindSlaveProtocol)
-    proto.hm = MagicMock()
+    proto.hm = MagicMock(reads_node_id_pin=False)
     proto.hm.crypto_key = None
     proto.hm.handshake_event = threading.Event()
     proto.hm.session_id = "sess"
     proto.identity = MagicMock(public_key="PUB")
+    proto.identity.get_pinned_noise_key.return_value = None
     proto.site_id = "site"
     proto.binarize = False
     proto.mpubkey = ""

@@ -171,7 +171,7 @@ Constructor arguments of `HiveMessageBusClient` (`hivemind_bus_client/client.py`
 | `bin_callbacks` | `BinaryDataCallbacks()` | Receivers for TTS audio and files. See [Messages](messages.md#binary-payloads). |
 | `websocket_ping_interval` | `None` | Seconds between keepalive pings. `None` reads the environment, else 25. `0` turns pings off. |
 | `websocket_ping_timeout` | `None` | Seconds to wait for a pong. `None` reads the environment, else 10. |
-| `max_protocol_version` | `3` | Highest protocol version to offer. Set `2` to force the legacy handshake. |
+| `max_protocol_version` | `3` | Highest protocol version to offer. `2` forbids the Noise handshake, so the client connects only to a server that accepts the legacy handshake. hivemind-core 5 or later refuses it. A client with a [pinned server key](security.md#a-pinned-server-without-protocol-3) refuses the server. |
 | `websocket_connect_timeout` | `30.0` | Seconds before the client drops a stalled connection attempt. `None` or `0` turns the limit off. |
 
 The environment variables of the keepalive are `HIVEMIND_WEBSOCKET_CLIENT_PING_INTERVAL` and `HIVEMIND_WEBSOCKET_CLIENT_PING_TIMEOUT`. The client also reads them without `CLIENT_`. `connect()` takes `site_id`. Without it, the client keeps the site that is set on the object, else `identity.site_id`.
