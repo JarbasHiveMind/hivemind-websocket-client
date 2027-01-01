@@ -40,7 +40,7 @@ When the password is correct and hivemind-core has a new key, `forget-server` re
    1. If the reinstall also removed the client database, add the client again with `hivemind-core add-client`. Use the same access key, password and permissions. Step 4 shows how to set the permissions.
    2. Stop every application that uses the identity.
    3. Run the whole command in the error: `hivemind-client --app <name> forget-server --host <address> --port <port>`.
-   4. If only an HTTP client uses the identity, run `hivemind-client --app <name> forget-server` in place of step 3. It lists the `node_id` pins and removes none. Then run `hivemind-client --app <name> forget-server --pinned-key <key>` for the pin of this server, without `--host` and `--port`. See [Forget a server key](#forget-a-server-key).
+   4. If only an HTTP client uses the identity, run `hivemind-client --app <name> forget-server` in place of step 3. If the identity stores no address, add `--host <address>` and `--port <port>`. The command lists the `node_id` pins and removes none. Then run `hivemind-client --app <name> forget-server --pinned-key <key>` for the pin of this server, without `--host` and `--port`. See [Forget a server key](#forget-a-server-key).
    5. Wait one minute, then start the applications again.
 4. To change the password, change it on the server first, then on the client. hivemind-core has no command that changes a password, and `add-client` refuses an access key that exists:
    1. On the client, stop every application that uses the identity.
@@ -145,7 +145,7 @@ Only a `host:port` pin gives this protection against each machine at the address
 - The HTTP client uses only `node_id` pins ([issue #336, the HTTP client pins under `node_id`](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/336)). hivemind-core 4.0.0 announces a different `node_id` from a release with protocol 3. After such a downgrade, the HTTP client connects with the legacy handshake and gives no warning. To keep the older release, run no command for this client.
 - An async client can find only a `node_id` pin. An older release of the async client wrote it, or an HTTP client that uses the same identity. The next Noise connection of the async client adds the `host:port` pin. Before that connection, the async client also accepts such a downgrade with no warning.
 
-When the HTTP client does refuse the server, it raises `ConnectionRefusedError: HiveMind closed the session during the handshake`, and only its log has the reason, after the words `refusing the legacy handshake:`. The command at the end of the reason contains `--pinned-key` ([issue #361, HTTP error without the cause](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/361)).
+When the HTTP client does refuse the server, it raises `ConnectionRefusedError: HiveMind closed the session during the handshake`, and only its log has the reason, after the words `refusing the legacy handshake:`. When the reason contains a command, that command has `--pinned-key` ([issue #361, HTTP error without the cause](https://github.com/JarbasHiveMind/hivemind-websocket-client/issues/361)).
 
 ### What removes a pin
 

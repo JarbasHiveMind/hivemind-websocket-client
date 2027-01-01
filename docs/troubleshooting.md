@@ -82,7 +82,7 @@ Error: HiveMind refused this identity: the server Noise static key for <host>:<p
 
 The server shows a Noise key that is not the pinned key.
 
-Fix: if you reinstalled or restored hivemind-core, stop every application that uses the identity. Run the whole command in the error: `hivemind-client --app <name> forget-server --host <address> --port <port>`. Without the address, the command can remove the pin of another server. For an identity that only an HTTP client uses, run `hivemind-client --app <name> forget-server`, which lists the pin and does not remove it. Then run it again with `--pinned-key <key>`, without `--host` and `--port`. Wait one minute, then start the applications again. If the client is refused again, [Forget a server key](security.md#forget-a-server-key) lists the causes.
+Fix: if you reinstalled or restored hivemind-core, stop every application that uses the identity. Run the whole command in the error: `hivemind-client --app <name> forget-server --host <address> --port <port>`. Without the address, the command can remove the pin of another server. For an identity that only an HTTP client uses, run `hivemind-client --app <name> forget-server`, which lists the pin and does not remove it. If the identity stores no address, add `--host <address>` and `--port <port>`. Then run `hivemind-client --app <name> forget-server --pinned-key <key>`, without `--host` and `--port`. Wait one minute, then start the applications again. If the client is refused again, [Forget a server key](security.md#forget-a-server-key) lists the causes.
 
 If you did not reinstall or restore it, find out which machine answers at that address before you trust it. [Security](security.md#server-key-pinning) has the details.
 
